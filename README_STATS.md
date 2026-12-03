@@ -2,7 +2,13 @@
 
 Version dérivée du véritable Magrit 2.4.2 (CNRS / UAR RIATE), sous GPL v3 ou ultérieure. Le fichier README.md original, les crédits, le code original, les traductions, les données et les licences sont conservés. Référence exacte : UPSTREAM_STATS.json.
 
-## Essayer la version compilée
+## Utiliser la version en ligne
+
+[Ouvrir Magrit Stats](https://florentlombard.github.io/magrit-stats/) · [Manuel](https://florentlombard.github.io/magrit-stats/manual/) · [Rapport de validation](stats-docs/VALIDATION_DEPLOIEMENT.md)
+
+L’application est servie par GitHub Pages. Les analyses s’exécutent dans le navigateur. L’accès ne nécessite ni installation, ni compte utilisateur, ni serveur de calcul.
+
+## Essayer la version compilée en local
 
 Décompresser l'archive `Magrit_Stats_Application_Web.zip` dans un dossier. Sous Windows, double-cliquer sur `Lancer_Magrit.bat` (Python 3 ou Node.js déjà installé). Sur Linux/macOS, lancer `sh lancer-magrit.sh`. Le navigateur s'ouvre sur http://127.0.0.1:8765/ . Pour charger directement le projet préparé, ouvrir http://127.0.0.1:8765/demonstration.html . Ne pas ouvrir index.html directement par file:// : Web Workers et WebAssembly nécessitent HTTP.
 

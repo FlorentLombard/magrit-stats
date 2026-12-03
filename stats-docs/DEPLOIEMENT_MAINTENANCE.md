@@ -6,6 +6,10 @@ Le dépôt de déploiement est `FlorentLombard/magrit-stats`. La source Pages do
 
 Le workflow installe les dépendances sans les scripts Electron, exécute les tests et les comparaisons aux références R et FactoMineR, compile l’application et place le manuel sous `/magrit-stats/manual/`. Il publie `dist/app` sur GitHub Pages. Seul le job de déploiement réussi confirme la publication. La recette en ligne vérifie ensuite l’import, les analyses, les cartes, les graphiques et les exports sur le site hébergé.
 
+## Recette de la version en ligne
+
+Après un déploiement, lancer **Validate Magrit Stats on GitHub Pages** depuis Actions. Le workflow exécute la recette Playwright sur Chrome, Firefox et Microsoft Edge. Le test charge les données des régions françaises, recalcule les quatre analyses, vérifie les cartes, effectue les exports et recharge un projet. Les utilisateurs de Magrit Stats accèdent directement à l’application par leur navigateur.
+
 ## Hébergement statique manuel
 
 Décompresser l'archive application et transférer tout son contenu sur le serveur. Conserver les noms et chemins relatifs. Servir `.wasm` avec `application/wasm`, JavaScript comme JavaScript, sans redirection HTML des ressources absentes. Une racine ou un sous-dossier conviennent à l'application (base Vite `./`). Le manuel livré utilise la base `/manual/` ; pour un sous-dossier, le reconstruire avec MAGRIT_DOCS_BASE=/nom-du-dossier/manual/ ou utiliser le manuel officiel.
