@@ -21,7 +21,14 @@ describe("held-out multiple regression", () => {
     const residuals = points.map(({ row, predicted }) => rows[row].y - predicted);
     expect(fit.validation.bias).toBeCloseTo(residuals.reduce((sum, e) => sum + e, 0) / 10);
     expect(fit.validation.mae).toBeCloseTo(residuals.reduce((sum, e) => sum + Math.abs(e), 0) / 10);
-    expect(fit.validation.rmse).toBeCloseTo(Math.sqrt(residuals.reduce((sum, e) => sum + e * e, 0) / 10));
+    const squaredError = residuals.reduce((sum, e) => sum + e * e, 0);
+    expect(fit.validation.rmse).toBeCloseTo(Math.sqrt(squaredError / 10));
+    const average = points.reduce((sum, point) => sum + point.observed, 0) / points.length;
+    expect(fit.validation.r2).toBeCloseTo(
+      1 - squaredError / points.reduce((sum, point) => sum + (point.observed - average) ** 2, 0),
+    );
+    expect(fit).not.toHaveProperty("cook");
+    expect(fit).not.toHaveProperty("leverage");
   });
 
   it("keeps held-out values out of the fit and predicts without a response column", () => {
@@ -35,6 +42,13 @@ describe("held-out multiple regression", () => {
     const values = predict(fit, [{ x: 41, z: 2 }, { x: 41, z: null }, { x: 41 }]);
     expect(values[0]).toBeCloseTo(intercept.estimate + 41 * x.estimate + 2 * z.estimate);
     expect(values.slice(1)).toEqual([null, null]);
+  });
+
+  it("leaves validation R² undefined when all reserved responses are equal", () => {
+    const fit = validatedRegression(rows, "y", ["x", "z"], true, "exclude", 25, 42);
+    const reserved = new Set(fit.validation.points.map(({ row }) => row));
+    const constant = rows.map((row, i) => reserved.has(i) ? { ...row, y: 1 } : row);
+    expect(validatedRegression(constant, "y", ["x", "z"], true, "exclude", 25, 42).validation.r2).toBeNull();
   });
 
   it("predicts without a constant and rejects a split too small to fit", () => {

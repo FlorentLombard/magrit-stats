@@ -32,3 +32,9 @@
 .multivariate-exploration:hover {
   background: var(--bulma-background);
 }
+
+.multivariate-icon {
+  inline-size: 3rem;
+  block-size: 3rem;
+  flex: 0 0 auto;
+}

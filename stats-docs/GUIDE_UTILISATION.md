@@ -12,13 +12,13 @@ Trois politiques : exclusion complète, refus de calcul, ou imputation par la m�
 
 Sélectionnez **Variables de la couche**, les champs numériques et le nombre de classes. La CAH utilise Ward.D2 et la distance euclidienne, avec centrage-réduction des variables activé par défaut.
 
-Le champ du nombre de classes, la glissière et le clic dans le dendrogramme modifient la coupure de la même hiérarchie. Les profils affichent l’effectif et la moyenne de chaque variable par classe. La case de normalisation alterne entre unités originales et écarts-types par rapport aux observations utilisées dans l’analyse. En cas de fusions ex æquo, le champ du nombre de classes permet de choisir une coupure que la hauteur seule ne distingue pas.
+Le champ du nombre de classes, la glissière et le clic dans le dendrogramme modifient la coupure de la même hiérarchie. Les profils affichent l’effectif et la moyenne de chaque variable par classe. La case de normalisation alterne entre unités originales et écarts-types par rapport aux observations utilisées dans l’analyse. Le graphique compare les classes pour la variable choisie. Le bouton **Créer la carte des classes** cartographie la coupure sélectionnée. En cas de fusions ex æquo, le champ du nombre de classes permet de choisir une coupure que la hauteur seule ne distingue pas.
 
 ## ACP indépendante
 
 Sélectionner au moins deux variables. Le mode par défaut est centré-réduit ; désactiver la réduction pour une ACP seulement centrée. Choisir les axes X et Y pour les graphiques. Le cercle utilise les corrélations, même dans une ACP non réduite. Les résultats comprennent valeurs propres, coordonnées, contributions, cos² et matrice de corrélation.
 
-Pour cartographier un axe, choisir CP1, CP2, etc. dans « Résultat à cartographier », puis « Créer la carte native ». Les contributions, cos² et qualité cumulée du plan 1-2 sont également proposés. Chaque action crée une nouvelle couche : les précédentes restent disponibles dans le gestionnaire de couches, même si elles deviennent invisibles afin de montrer la nouvelle carte.
+Pour cartographier un axe, choisir CP1, CP2, etc. dans « Résultat à cartographier », puis « Créer la carte ». Les contributions, cos² et qualité cumulée du plan 1-2 sont également proposés. Chaque action crée une nouvelle couche : les précédentes restent disponibles dans le gestionnaire de couches, même si elles deviennent invisibles afin de montrer la nouvelle carte.
 
 « Ajouter les résultats à la table » écrit les colonnes avec le préfixe saisi. Un nom déjà présent provoque un message, sans remplacement silencieux. Le renommage ou la suppression des colonnes se fait ensuite dans les outils natifs de table.
 
@@ -28,7 +28,7 @@ Choisissez **Composantes d’une ACP de la couche** dans le formulaire de CAH, o
 
 ## Régression multiple
 
-Choisissez Y et les prédicteurs X, la part de validation et la graine du tirage. Le modèle est ajusté uniquement sur l’entraînement. Les lignes réservées ayant des X et Y complets servent au nuage observé-prédit, aux scores MAE, RMSE et biais, et à la carte des résidus. Un biais positif correspond à une sous-estimation moyenne. Un partage aléatoire peut placer des entités proches dans les deux échantillons, ce qui limite son interprétation en présence d’autocorrélation spatiale.
+Choisissez Y et les prédicteurs X, la part de validation et la graine du tirage. Le modèle est ajusté uniquement sur l’entraînement. Les lignes réservées ayant des X et Y complets servent au nuage observé-prédit, aux scores R², MAE, RMSE et biais, et à la carte des résidus. La carte des résidus propose des aplats de couleurs ou des symboles proportionnels. Dans ce dernier cas, la taille code la valeur absolue et la couleur indique le signe. Un biais positif correspond à une sous-estimation moyenne. Un partage aléatoire peut placer des entités proches dans les deux échantillons, ce qui limite son interprétation en présence d’autocorrélation spatiale.
 
 Les coefficients, tests et diagnostics d’entraînement restent accessibles dans un panneau repliable. Les régressions enregistrées avec l’ancienne interface restent lisibles. Recalculez-les pour obtenir une validation.
 

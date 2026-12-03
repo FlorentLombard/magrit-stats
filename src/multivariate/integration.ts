@@ -1,6 +1,7 @@
 import { produce, unwrap } from "solid-js/store";
 import { layersDescriptionStore, setLayersDescriptionStore } from "../store/LayersDescriptionStore";
 import { applicationSettingsStore } from "../store/ApplicationSettingsStore";
+import { coordsPointOnFeature } from "../helpers/geo";
 import { generateIdLayer } from "../helpers/layers";
 import { generateIdLegend } from "../helpers/legends";
 import { getPossibleLegendPosition } from "../components/LegendRenderer/common";
@@ -14,8 +15,6 @@ export function outputColumns(a: AnalysisRecord): Record<string, (number | strin
       residual: r.residuals,
       residual_std: r.standardizedResiduals,
       residual_abs: r.residuals.map(Math.abs),
-      cook: r.cook,
-      leverage: r.leverage,
     };
   if (a.kind === "cluster") return { class: r.labels.map(String), silhouette: r.silhouette };
   const result: Record<string, number[]> = {};
@@ -62,9 +61,12 @@ export function addColumns(a: AnalysisRecord, prefix: string) {
 function rHasMissing(a: AnalysisRecord, v: any[]) {
   return a.result.excluded.length > 0 || v.some((x) => x === null);
 }
+export type ResidualRepresentation = "choropleth" | "proportionalSymbols";
+
 export function makeMap(
   a: AnalysisRecord, column: string, title: string, prefix: string,
   explicitValues?: (number | null)[],
+  representation: ResidualRepresentation = "choropleth",
 ) {
   const source = layersDescriptionStore.layers.find((l) => l.id === a.layerId)!;
   const values = explicitValues ?? outputColumns(a)[column];
@@ -76,6 +78,19 @@ export function makeMap(
     const ix = rowByKey.get(f.properties[ID]) as number | undefined;
     f.properties[field] = ix === undefined ? null : values[ix];
   });
+  const symbols = representation === "proportionalSymbols";
+  if (symbols) {
+    for (const feature of data.features) {
+      if (!feature.geometry) continue;
+      const coordinates = feature.geometry.type === "Point"
+        ? feature.geometry.coordinates
+        : coordsPointOnFeature(feature.geometry);
+      feature.geometry = { type: "Point", coordinates, originalCoordinates: coordinates };
+    }
+    data.features = data.features.filter((feature: any) =>
+      feature.geometry && Number.isFinite(feature.properties[field]),
+    ).sort((a: any, b: any) => Math.abs(b.properties[field]) - Math.abs(a.properties[field]));
+  }
   const id = generateIdLayer(),
     categorical = column === "class",
     signed = /residual$|residual_std|CP\d+$/.test(column) && !column.includes("cos2") && !column.includes("contrib");
@@ -120,14 +135,27 @@ export function makeMap(
     ],
     multivariate: [],
     statsAnalysisId: a.id,
-    representationType: categorical ? "categoricalChoropleth" : "choropleth",
+    type: symbols ? "point" : source.type,
+    representationType: categorical ? "categoricalChoropleth" : representation,
     visible: true,
     fillOpacity: 1,
     strokeColor: "#444444",
     strokeWidth: 0.35,
     strokeOpacity: 1,
     dropShadow: null,
-    rendererParameters: categorical
+    rendererParameters: symbols
+      ? {
+          variable: field,
+          symbolType: "circle",
+          referenceRadius: 22,
+          referenceValue: extent,
+          avoidOverlapping: false,
+          iterations: 100,
+          movable: false,
+          colorMode: "positiveNegative",
+          color: ["#b2182b", "#2166ac"],
+        }
+      : categorical
       ? { variable: field, mapping }
       : {
           variable: field,
@@ -152,7 +180,7 @@ export function makeMap(
         },
   };
   const defaults = applicationSettingsStore.defaultLegendSettings;
-  const legend: any = {
+  const legendBase = {
     id: generateIdLegend(),
     layerId: id,
     title: { ...defaults.title, text: title },
@@ -162,6 +190,18 @@ export function makeMap(
     visible: true,
     roundDecimals: 2,
     backgroundRect: { visible: false },
+  };
+  const signedLegend = [Math.min(0, lo), Math.max(0, hi)].filter((value) => value !== 0);
+  const legend = symbols ? {
+    ...legendBase,
+    type: "proportional",
+    layout: "vertical",
+    values: signedLegend.length ? signedLegend : [0],
+    spacing: 10,
+    labels: { ...defaults.labels },
+    symbolType: "circle",
+  } : {
+    ...legendBase,
     type: categorical ? "categoricalChoropleth" : "choropleth",
     orientation: "vertical",
     boxWidth: 35,

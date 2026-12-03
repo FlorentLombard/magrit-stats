@@ -52,6 +52,7 @@ import { AnalysisOperationType, ProcessingOperationType, RepresentationType } fr
 
 // Styles
 import '../../styles/FunctionalitySelection.css';
+import ExplorationIcon from '../../multivariate/ExplorationIcon.tsx';
 import { openExploration, type ExplorationMethod } from '../../multivariate/store';
 
 const functionalityDescriptions: Partial<FunctionalityDescription>[] = [
@@ -539,7 +540,7 @@ export default function FunctionalitySelection(): JSX.Element {
                         openExploration({ layerId, method: analysis.method });
                       }}
                     >
-                      <ImStatsBars aria-hidden="true" />
+                      <ExplorationIcon method={analysis.method} />
                       {locale() === 'en' ? analysis.en : analysis.fr}
                     </button>
                   )}

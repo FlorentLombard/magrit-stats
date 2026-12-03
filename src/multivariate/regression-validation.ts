@@ -18,6 +18,12 @@ export function predict(model: FittedModel, rows: Row[]) {
   });
 }
 
+export function centeredR2(observed: number[], meanSquaredError: number) {
+  const average = mean(observed);
+  const variance = mean(observed.map((value) => (value - average) ** 2));
+  return variance > 0 ? 1 - meanSquaredError / variance : null;
+}
+
 export function validatedRegression(
   rows: Row[],
   y: string,
@@ -43,7 +49,9 @@ export function validatedRegression(
     throw Error("Effectif d’entraînement insuffisant / Insufficient training observations.");
   const validationRows = shuffled.slice(0, nValidation).sort((a, b) => a - b);
   const trainingRows = shuffled.slice(nValidation).sort((a, b) => a - b);
-  const fit = regression(trainingRows.map((i) => rows[i]), y, x, intercept, missing);
+  const { cook: _cook, leverage: _leverage, ...fit } = regression(
+    trainingRows.map((i) => rows[i]), y, x, intercept, missing,
+  );
   const predictions = predict(fit, validationRows.map((i) => rows[i]));
   const validation = validationRows.flatMap((row, i) => {
     const observed = numeric(rows[row][y]);
@@ -55,6 +63,7 @@ export function validatedRegression(
   if (validation.length < 2)
     throw Error("Au moins deux observations complètes en validation / At least two complete validation observations.");
   const residuals = validation.map((point) => point.residual);
+  const mse = mean(residuals.map((v) => v * v));
   return {
     ...fit,
     indices: fit.indices.map((i) => trainingRows[i]),
@@ -65,7 +74,8 @@ export function validatedRegression(
       points: validation,
       reserved: validationRows.length,
       mae: mean(residuals.map(Math.abs)),
-      rmse: Math.sqrt(mean(residuals.map((v) => v * v))),
+      rmse: Math.sqrt(mse),
+      r2: centeredR2(validation.map((point) => point.observed), mse),
       bias: mean(residuals),
     },
   };

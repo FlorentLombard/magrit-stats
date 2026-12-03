@@ -165,25 +165,10 @@ export function RegressionResults(props: { a: AnalysisRecord; t: (fr: string, en
             ],
           })}
         />
-        {scatter(
-          t("Distances de Cook", "Cook distances"),
-          () => r().cook.map((_: number, i: number) => i + 1),
-          () => r().cook,
-          () => [Plot.ruleY([4 / r().n], { stroke: "red", strokeDasharray: "4,4" })],
-        )}
-        {scatter(
-          t("Leviers et résidus standardisés", "Leverage and standardized residuals"),
-          () => r().leverage,
-          () => r().standardizedResiduals,
-          () => [
-            Plot.ruleY([0]),
-            Plot.ruleX([(2 * r().coefficients.length) / r().n], { stroke: "red", strokeDasharray: "4,4" }),
-          ],
-        )}
       </div>
       <Table
         title={t("Diagnostics individuels", "Individual diagnostics")}
-        headers={["ID", "Observé", "Prédit", "Résidu", "Résidu std", "Levier", "Cook"]}
+        headers={["ID", "Observé", "Prédit", "Résidu", "Résidu std"]}
         keys={keys}
         rows={() =>
           r().indices.map((row: number, i: number) => [
@@ -192,8 +177,6 @@ export function RegressionResults(props: { a: AnalysisRecord; t: (fr: string, en
             r().predicted[i],
             r().residuals[i],
             r().standardizedResiduals[i],
-            r().leverage[i],
-            r().cook[i],
           ])
         }
       />
@@ -621,6 +604,15 @@ export function ClusterResults(props: {
 }) {
   const t = props.t;
   const r = () => props.a.result;
+  const [variable, setVariable] = createSignal(0);
+  const profileRows = () => r().profiles.classes.map((profile: {
+    class: number; n: number; means: number[]; standardized: number[];
+  }) => ({
+    name: props.a.classNames[profile.class - 1],
+    n: profile.n,
+    values: props.standardized ? profile.standardized : profile.means,
+    color: props.a.colors[(profile.class - 1) % props.a.colors.length],
+  }));
   return (
     <>
       <label>
@@ -649,12 +641,26 @@ export function ClusterResults(props: {
       <Table
         title={t("Profils des classes · variables initiales", "Class profiles · original variables")}
         headers={[t("Classe", "Class"), t("Effectif", "Count"), ...r().variables]}
-        rows={() => r().profiles.classes.map((profile: {
-          class: number; n: number; means: number[]; standardized: number[];
-        }) => [
-          props.a.classNames[profile.class - 1], profile.n,
-          ...(props.standardized ? profile.standardized : profile.means),
-        ])}
+        rows={() => profileRows().map(({ name, n, values }: { name: string; n: number; values: number[] }) =>
+          [name, n, ...values],
+        )}
+      />
+      <label>
+        {t("Variable du graphique", "Chart variable")}
+        <select value={variable()} onChange={(e) => setVariable(Number(e.currentTarget.value))}>
+          <For each={r().variables}>{(name: string, index) => <option value={index()}>{name}</option>}</For>
+        </select>
+      </label>
+      <Chart
+        title={t("Graphique des profils de classes", "Class profile chart")}
+        options={() => ({
+          x: { label: props.standardized ? t("Écarts-types", "Standard deviations") : r().variables[variable()], grid: true },
+          y: { label: t("Classe", "Class") },
+          marks: [
+            Plot.ruleX([0]),
+            Plot.barX(profileRows(), { x: (d: { values: number[] }) => d.values[variable()], y: "name", fill: "color", tip: true }),
+          ],
+        })}
       />
     </>
   );

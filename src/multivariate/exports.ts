@@ -77,9 +77,12 @@ export function report(a: AnalysisRecord, root: HTMLElement) {
   const graphics = Array.from(root.querySelectorAll(".mv-chart svg,.mv-dendrogram svg"))
     .map((s) => new XMLSerializer().serializeToString(s))
     .join("");
+  const analysis = a.kind === "regression"
+    ? { ...a, result: Object.fromEntries(Object.entries(a.result).filter(([key]) => key !== "cook" && key !== "leverage")) }
+    : a;
   download(
     `${a.name}.html`,
-    `<!doctype html><meta charset="utf-8"><title>${escape(a.name)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #ccc;padding:6px}svg{max-width:100%;height:auto}</style><h1>${escape(a.name)}</h1><p>Magrit – Analyse multivariée, version dérivée GPL-3.0-or-later. ${escape(a.created)}</p><p>n=${a.result.n}; exclusions=${a.result.excluded.length}; imputations=${a.result.imputed.length}.${a.kind === "regression" ? " Les scores sont présentés par échantillon." : ""}</p><pre>${escape(JSON.stringify(a.parameters, null, 2))}</pre>${tables}${graphics}<script type="application/json" id="analysis">${JSON.stringify(a).replaceAll("<", "\\u003c")}</script>`,
+    `<!doctype html><meta charset="utf-8"><title>${escape(a.name)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #ccc;padding:6px}svg{max-width:100%;height:auto}</style><h1>${escape(a.name)}</h1><p>Magrit – Analyse multivariée, version dérivée GPL-3.0-or-later. ${escape(a.created)}</p><p>n=${a.result.n}; exclusions=${a.result.excluded.length}; imputations=${a.result.imputed.length}.${a.kind === "regression" ? " Les scores sont présentés par échantillon." : ""}</p><pre>${escape(JSON.stringify(a.parameters, null, 2))}</pre>${tables}${graphics}<script type="application/json" id="analysis">${JSON.stringify(analysis).replaceAll("<", "\\u003c")}</script>`,
     "text/html",
   );
 }
