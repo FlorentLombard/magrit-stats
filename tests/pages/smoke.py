@@ -23,10 +23,13 @@ with sync_playwright() as pw:
     if not p.get_by_role('button',name='Charger les données pédagogiques').is_visible():
         p.get_by_role('button',name=re.compile('Ouvrir.*analyse|Ouvrir.*multivari',re.I)).click()
     p.get_by_role('button',name='Charger les données pédagogiques').click()
-    expect(p.get_by_label('Couche géographique').locator('option')).not_to_have_count(1)
+    expect(p.get_by_role('status').filter(has_text='Eurostat')).to_be_visible(timeout=20000)
     for method in ['cluster','pca','cluster-pca','regression']:
         p.get_by_label('Méthode').select_option(method)
-        p.get_by_placeholder('Nom facultatif').fill('Test '+method)
+        name = p.get_by_placeholder('Nom facultatif')
+        name.press('Control+a')
+        name.press_sequentially('Test ' + method)
+        expect(name).to_have_value('Test ' + method)
         if method=='cluster-pca':
             p.locator('.mv-form select').filter(has=p.locator('option',has_text='Test pca')).select_option(label='Test pca')
         p.get_by_role('button',name='Calculer et conserver l’analyse').click()
@@ -57,6 +60,18 @@ with sync_playwright() as pw:
             assert any('CP1' in name for name in names), names
             assert any('residual' in name for name in names), names
         print('Export', file.suggested_filename, flush=True)
+    local_project = browser.new_page(locale='fr-FR')
+    local_project.on('pageerror', lambda e: errors.append(str(e)))
+    local_project.on('request', lambda r: external.append((r.method, r.url))
+                     if not r.url.startswith((url, 'blob:', 'data:')) else None)
+    local_project.goto(url, wait_until='domcontentloaded')
+    with local_project.expect_file_chooser() as chooser:
+        local_project.get_by_role('button', name='Importer un projet Magrit').click()
+    chooser.value.set_files(file.path())
+    local_project.get_by_text('Analyse statistique multivariée', exact=True).first.click()
+    local_project.get_by_role('button', name='Ouvrir les analyses statistiques').click()
+    expect(local_project.get_by_role('button', name='Test regression · 22')).to_be_visible()
+    print('Local MJSON import OK', flush=True)
     response = p.goto(url + '?reload=./stats-demo.mjson', wait_until='domcontentloaded')
     assert response and response.ok
     p.get_by_text('Analyse statistique multivariée', exact=True).first.click()
