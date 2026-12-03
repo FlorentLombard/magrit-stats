@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, createEffect } from "solid-js";
+import { For, Show, createMemo, createSignal, createEffect, on } from "solid-js";
 import { Portal } from "solid-js/web";
 import { unwrap, produce } from "solid-js/store";
 import { useI18nContext } from "../i18n/i18n-solid";
@@ -9,12 +9,13 @@ import { fitExtent, mapStore, setMapStoreBase } from "../store/MapStore";
 import { applicationSettingsStore } from "../store/ApplicationSettingsStore";
 import { generateIdLayer } from "../helpers/layers";
 import { compute } from "./client";
-import { cutTree, profiles, adjustedRand } from "./engine";
+import { cutTree, profiles } from "./engine";
 import {
   AnalysisRecord,
   ID,
   COLORS,
   panelOpen,
+  explorationRequest,
   setPanelOpen,
   activeId,
   setActiveId,
@@ -28,29 +29,9 @@ import {
 import { outputColumns, addColumns, makeMap, syncClassMaps } from "./integration";
 import { exportData, report, download } from "./exports";
 import { RegressionResults, PcaResults, ClusterResults } from "./Results";
-import Table, { fmt } from "./Table";
-import ComparisonMaps from "./ComparisonMaps";
+import { fmt } from "./Table";
+import { RegressionValidationResults } from "./RegressionValidationResults";
 import "./styles.css";
-export function StatsMenu() {
-  const { locale } = useI18nContext();
-  return (
-    <div class="left-menu__section-container mv-menu">
-      <p>
-        {locale() === "en"
-          ? "Multiple regression, PCA and hierarchical clustering."
-          : "Régression multiple, ACP et classification hiérarchique."}
-      </p>
-      <button class="button is-success" onClick={() => setPanelOpen(true)}>
-        {locale() === "en" ? "Open statistical analyses" : "Ouvrir les analyses statistiques"}
-      </button>
-      <p class="mv-muted">
-        {locale() === "en"
-          ? "Derived version · computations on your device"
-          : "Version dérivée · calculs sur votre appareil"}
-      </p>
-    </div>
-  );
-}
 export default function Panel() {
   const { locale } = useI18nContext();
   const t = (fr: string, en: string) => (locale() === "en" ? en : fr);
@@ -62,9 +43,8 @@ export default function Panel() {
     [missing, setMissing] = createSignal("exclude"),
     [scale, setScale] = createSignal(true),
     [intercept, setIntercept] = createSignal(true),
-    [distance, setDistance] = createSignal("euclidean"),
-    [linkage, setLinkage] = createSignal("ward"),
     [k, setK] = createSignal(4),
+    [standardizedProfiles, setStandardizedProfiles] = createSignal(true),
     [name, setName] = createSignal(""),
     [prefix, setPrefix] = createSignal("Analyse1"),
     [sourcePca, setSourcePca] = createSignal(""),
@@ -74,26 +54,42 @@ export default function Panel() {
     [error, setError] = createSignal(""),
     [message, setMessage] = createSignal(""),
     [output, setOutput] = createSignal(""),
-    [compareId, setCompareId] = createSignal(""),
+    [validationPercent, setValidationPercent] = createSignal(25),
+    [seed, setSeed] = createSignal(42),
     [compact, setCompact] = createSignal(false);
   let root!: HTMLDivElement;
   let controller: AbortController | undefined;
-  const layers = () =>
-    layersDescriptionStore.layers.filter((l) => l.fields?.length && l.data?.features?.length && l.type !== "raster");
   const layer = () => layersDescriptionStore.layers.find((l) => l.id === layerId());
   const fields = () => layer()?.fields.filter((f) => f.dataType === "number" && f.name !== ID) || [];
   const current = createMemo(() => analyses().find((a) => a.id === activeId()));
-  const pcas = () => analyses().filter((a) => a.kind === "pca");
+  const kind = () => method().startsWith("cluster") ? "cluster" : method();
+  const saved = () => analyses().filter((a) => a.layerId === layerId() && a.kind === kind());
+  const pcas = () => analyses().filter((a) => a.kind === "pca" && a.layerId === layerId());
   const pca = () => pcas().find((a) => a.id === sourcePca());
-  createEffect(() => {
-    if (!layerId() && layers().length) setLayerId(layers()[0].id);
-  });
   const changeLayer = (id: string) => {
     setLayerId(id);
     setVariables([]);
     setDependent("");
     setIdentifier("");
+    setSourcePca("");
   };
+  createEffect(on(explorationRequest, (request) => {
+    if (!request) return;
+    controller?.abort();
+    if (layerId() !== request.layerId) changeLayer(request.layerId);
+    setSourcePca("");
+    setMethod(request.method);
+    setScale(true);
+    setError("");
+    setMessage("");
+    setName("");
+    setCompact(false);
+    const previous = saved().at(-1);
+    setActiveId(previous?.id ?? "");
+    setOutput(previous ? Object.keys(outputColumns(previous))[0] : "");
+    setSelection([]);
+    setPanelOpen(true);
+  }));
   const update = (a: AnalysisRecord, patch: Partial<AnalysisRecord>) =>
     saveAnalysis({ ...JSON.parse(JSON.stringify(unwrap(a))), ...patch });
   const recut = (count: number) => {
@@ -102,22 +98,17 @@ export default function Panel() {
     try {
       const cut = cutTree(a.result.tree, count);
       const next = {
-        ...JSON.parse(JSON.stringify(unwrap(a))),
+        ...unwrap(a),
         result: {
-          ...JSON.parse(JSON.stringify(unwrap(a.result))),
+          ...unwrap(a.result),
           ...cut,
           profiles: profiles(a.result.data, cut.labels),
         },
+        parameters: { ...a.parameters, k: count },
         classNames: Array.from({ length: count }, (_, i) => a.classNames[i] || `${t("Classe", "Cluster")} ${i + 1}`),
       };
       saveAnalysis(next);
       syncClassMaps(next);
-      setMessage(
-        t(
-          "Coupure et cartes associées actualisées. Les anciennes coupes restent disponibles si vous dupliquez l’analyse avant modification.",
-          "Cut and associated maps updated. Duplicate the analysis first to retain the previous cut.",
-        ),
-      );
     } catch (e) {
       setError(String(e));
     }
@@ -141,8 +132,8 @@ export default function Panel() {
       let args: any[];
       let vars = variables();
       if (method() === "regression") {
-        args = [rows, dependent(), vars, intercept(), missing()];
-        result = await compute("regression", args, controller.signal);
+        args = [rows, dependent(), vars, intercept(), missing(), validationPercent(), seed()];
+        result = await compute("validatedRegression", args, controller.signal);
       } else if (method() === "pca") {
         args = [rows, vars, scale(), missing()];
         result = await compute("pca", args, controller.signal);
@@ -157,7 +148,7 @@ export default function Panel() {
         const scored = src.scores.map((v: number[]) => Object.fromEntries(selected.map((c) => [`CP${c + 1}`, v[c]])));
         result = await compute(
           "cluster",
-          [scored, selected.map((c) => `CP${c + 1}`), scale(), "error", distance(), linkage(), k()],
+          [scored, selected.map((c) => `CP${c + 1}`), scale(), "error", "euclidean", "ward", k()],
           controller.signal,
         );
         const indexByKey = new Map(allKeys.map((key: string, i: number) => [key, i]));
@@ -184,7 +175,7 @@ export default function Panel() {
       } else
         result = await compute(
           "cluster",
-          [rows, vars, scale(), missing(), distance(), linkage(), k()],
+          [rows, vars, scale(), missing(), "euclidean", "ward", k()],
           controller.signal,
         );
       const id = crypto.randomUUID(),
@@ -205,10 +196,12 @@ export default function Panel() {
           scale: scale(),
           intercept: intercept(),
           missing: missing(),
-          distance: distance(),
-          linkage: linkage(),
+          distance: "euclidean",
+          linkage: "ward",
           components: components(),
+          ...(kind === "cluster" ? { k: result.k } : {}),
           sourcePca: source?.id,
+          ...(kind === "regression" ? { validationPercent: validationPercent(), seed: seed() } : {}),
         },
         result,
         colors: [...COLORS],
@@ -277,53 +270,12 @@ export default function Panel() {
   };
   const launchPcaCluster = (a: AnalysisRecord) => {
     setMethod("cluster-pca");
+    setActiveId("");
     setSourcePca(a.id);
     setScale(false);
     setComponents(Array.from({ length: Math.min(2, a.result.rank) }, (_, i) => i));
     setName(`${a.name} · CAH`);
     root.querySelector(".mv-form")?.scrollIntoView();
-  };
-  const comparison = () => {
-    const a = current(),
-      b = analyses().find((a) => a.id === compareId());
-    if (!a || !b || a.kind !== "cluster" || b.kind !== "cluster") return null;
-    const bm = new Map(b.result.indices.map((row: number, i: number) => [b.keys[row], b.result.labels[i]]));
-    const common = a.result.indices
-      .map((row: number, i: number) => ({ key: a.keys[row], label: a.result.labels[i] }))
-      .filter((v: any) => bm.has(v.key));
-    if (common.length < 2) return null;
-    return adjustedRand(
-      common.map((v: any) => v.label),
-      common.map((v: any) => bm.get(v.key)) as number[],
-    );
-  };
-  const alignColors = () => {
-    const a = current(),
-      b = analyses().find((v) => v.id === compareId()),
-      c = comparison();
-    if (!a || !b || !c) return;
-    const used = new Set<number>(),
-      colors = [...b.colors];
-    c.columns.forEach((value, j) => {
-      const ordered = c.rows
-        .map((v, i) => ({ i, count: c.counts[i][j], value: Number(v) }))
-        .sort((x, y) => y.count - x.count);
-      const best = ordered.find((v) => !used.has(v.i));
-      if (best) {
-        used.add(best.i);
-        colors[Number(value) - 1] = a.colors[best.value - 1];
-      }
-    });
-    const next = { ...JSON.parse(JSON.stringify(unwrap(b))), colors };
-    saveAnalysis(next);
-    syncClassMaps(next);
-    setActiveId(a.id);
-    setMessage(
-      t(
-        "Couleurs rapprochées par correspondance gloutonne des effectifs communs.",
-        "Colors matched greedily using common membership counts.",
-      ),
-    );
   };
   const exportProject = () => {
     const project = {
@@ -378,7 +330,7 @@ export default function Panel() {
       setIdentifier("NAME_LATN");
       setVariables(["POP_65P_RT_2023", "HIGH_EDU_2023", "UNEMP_25P_2023", "INC_PPS_2021"]);
       setDependent("LIFE_EXP_2022");
-      setName("France · CAH directe");
+      setName("France · " + analysisTitle());
       setMessage(
         t(
           "Données réelles Eurostat / GISCO reprises du jeu fourni par Magrit. Consulter SOURCES_DEMO.md.",
@@ -391,6 +343,11 @@ export default function Panel() {
       setBusy(false);
     }
   };
+  const analysisTitle = () => kind() === "regression"
+    ? t("Régression linéaire multiple", "Multiple linear regression")
+    : kind() === "pca"
+      ? t("Analyse en composantes principales", "Principal component analysis")
+      : t("Classification ascendante hiérarchique", "Hierarchical agglomerative clustering");
   return (
     <Show when={panelOpen()}>
       <Portal>
@@ -398,18 +355,18 @@ export default function Panel() {
           classList={{ "mv-panel": true, "mv-compact": compact() }}
           ref={root}
           role="region"
-          aria-label="Analyse statistique multivariée"
+          aria-label={analysisTitle()}
         >
           <header class="mv-header">
             <div>
-              <strong>Magrit · {t("Analyse multivariée", "Multivariate analysis")}</strong>
+              <strong>{analysisTitle()}</strong>
               <small>{t("Version dérivée de Magrit / RIATE · GPL v3+", "Derived from Magrit / RIATE · GPL v3+")}</small>
             </div>
             <div>
               <button onClick={() => setCompact(!compact())}>
                 {compact() ? t("Agrandir", "Expand") : t("Voir la carte", "View map")}
               </button>
-              <button onClick={() => setPanelOpen(false)}>{t("Fermer", "Close")}</button>
+              <button onClick={() => { controller?.abort(); setPanelOpen(false); }}>{t("Fermer", "Close")}</button>
             </div>
           </header>
           <div class="mv-body">
@@ -422,281 +379,211 @@ export default function Panel() {
               </a>
               <button onClick={exportProject}>{t("Enregistrer le projet complet", "Save complete project")}</button>
             </div>
-            <details class="mv-help">
-              <summary>
-                {t(
-                  "Aide : parcours pédagogique, conventions et limites",
-                  "Help: learning path, conventions and limits",
-                )}
-              </summary>
-              <p>
-                {t(
-                  "Commencez par une CAH directe, interprétez les profils puis les cartes. Étudiez ensuite l’ACP, cartographiez les scores et comparez la CAH directe à une CAH sur les composantes. Terminez par une régression et la carte des résidus.",
-                  "Start with direct HAC, interpret profiles and maps. Then study PCA, map scores, and compare direct HAC with clustering on components. Finish with regression and a residual map.",
-                )}
-              </p>
-              <p>
-                {t(
-                  "Centrer-réduire donne la même importance aux variables, quels que soient leurs unités. Une ACP seulement centrée privilégie les fortes variances. Ne pas réduire à nouveau les scores conserve la pondération de l’ACP. Toutes les composantes conservent les distances euclidiennes du jeu prétraité.",
-                  "Scaling gives variables equal weight regardless of units. Centered-only PCA emphasizes high variances. Do not rescale scores to preserve PCA weighting. Retaining all components preserves Euclidean distances of the preprocessed data.",
-                )}
-              </p>
-              <p>
-                {t(
-                  "Valeurs manquantes : exclusion complète, refus, ou médiane par variable (calculée uniquement sur les individus à Y observé pour la régression). Les Y manquants sont toujours exclus. L’imputation sous-estime l’incertitude et modifie distances et corrélations.",
-                  "Missing data: complete-case exclusion, reject, or variable median (computed among observed-response rows for regression). Missing responses are always excluded. Imputation understates uncertainty and alters distances and correlations.",
-                )}
-              </p>
-              <p>
-                {t(
-                  "CAH exacte : distance euclidienne ou Manhattan ; Ward.D2 uniquement euclidien. Calcul dans un Web Worker annulable. Maximum 1 500 individus ; complexité temporelle O(n³), mémoire O(n²). Les performances réellement mesurées figurent dans la documentation.",
-                  "Exact HAC: Euclidean or Manhattan; Ward.D2 requires Euclidean. Runs in a cancellable Web Worker. Maximum 1,500 observations; O(n³) time, O(n²) memory. See documentation for measured performance.",
-                )}
-              </p>
-              <p>
-                {t(
-                  "Sélection : cliquez sur un point, une ligne de tableau ou une branche. Ctrl / Maj ajoute des individus. Sur la carte, ouvrez ce panneau pour activer la sélection liée. Les identifiants internes sont persistants.",
-                  "Selection: click a point, table row, or dendrogram branch. Ctrl / Shift adds observations. Keep this panel open to activate linked map selection. Internal identifiers persist.",
-                )}
-              </p>
-              <p>
-                Références : R stats::lm, prcomp, hclust ; cluster::silhouette ; Jolliffe & Cadima (2016), Ward (1963).{" "}
-                <a
-                  href="https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  R documentation
-                </a>
-              </p>
-            </details>
             <section class="mv-form">
-              <h3>{t("Nouvelle analyse", "New analysis")}</h3>
-              <div class="mv-form-grid">
-                <label>
-                  {t("Méthode", "Method")}
-                  <select
-                    value={method()}
-                    onChange={(e) => {
-                      setMethod(e.currentTarget.value);
-                      setScale(e.currentTarget.value !== "cluster-pca");
-                    }}
-                  >
-                    <option value="cluster">{t("CAH directe — sans ACP", "Direct HAC — no PCA")}</option>
-                    <option value="pca">
-                      {t("Analyse en composantes principales", "Principal component analysis")}
-                    </option>
-                    <option value="cluster-pca">{t("CAH sur une ACP conservée", "HAC on a saved PCA")}</option>
-                    <option value="regression">
-                      {t("Régression linéaire multiple", "Multiple linear regression")}
-                    </option>
-                  </select>
-                </label>
-                <label>
-                  {t("Couche géographique", "Geographic layer")}
-                  <select value={layerId()} onChange={(e) => changeLayer(e.currentTarget.value)}>
-                    <option value="">—</option>
-                    <For each={layers()}>{(l) => <option value={l.id}>{l.name}</option>}</For>
-                  </select>
-                </label>
-                <label>
-                  {t("Nom de l’analyse", "Analysis name")}
-                  <input
-                    value={name()}
-                    onInput={(e) => setName(e.currentTarget.value)}
-                    placeholder={t("Nom facultatif", "Optional name")}
-                  />
-                </label>
-                <label>
-                  {t("Identifiant affiché", "Display identifier")}
-                  <select value={identifier()} onChange={(e) => setIdentifier(e.currentTarget.value)}>
-                    <option value="">{t("Numéro de ligne", "Row number")}</option>
-                    <For each={layer()?.fields.filter((f) => f.name !== ID) || []}>
-                      {(f) => <option>{f.name}</option>}
-                    </For>
-                  </select>
-                </label>
-                <Show when={method() === "regression"}>
+              <h3>{t("Nouvelle analyse", "New analysis")} · {layer()?.name}</h3>
+              <fieldset disabled={busy()} class="mv-configuration">
+                <div class="mv-form-grid">
+                  <Show when={kind() === "cluster"}>
+                    <label>
+                      {t("Source de la CAH", "Clustering input")}
+                      <select
+                        value={method()}
+                        onChange={(e) => {
+                          setMethod(e.currentTarget.value);
+                          setScale(e.currentTarget.value === "cluster");
+                        }}
+                      >
+                        <option value="cluster">{t("Variables de la couche", "Layer variables")}</option>
+                        <option value="cluster-pca">{t("Composantes d’une ACP de la couche", "Components from a PCA of this layer")}</option>
+                      </select>
+                    </label>
+                  </Show>
                   <label>
-                    Y{" "}
+                    {t("Nom de l’analyse", "Analysis name")}
+                    <input
+                      value={name()}
+                      onInput={(e) => setName(e.currentTarget.value)}
+                      placeholder={t("Nom facultatif", "Optional name")}
+                    />
+                  </label>
+                  <label>
+                    {t("Identifiant affiché", "Display identifier")}
+                    <select value={identifier()} onChange={(e) => setIdentifier(e.currentTarget.value)}>
+                      <option value="">{t("Numéro de ligne", "Row number")}</option>
+                      <For each={layer()?.fields.filter((f) => f.name !== ID) || []}>
+                        {(f) => <option>{f.name}</option>}
+                      </For>
+                    </select>
+                  </label>
+                  <Show when={method() === "regression"}>
+                    <label>
+                      {t("Part de validation (%)", "Validation share (%)")}
+                      <input type="number" min="1" max="99" value={validationPercent()} onInput={(e) => setValidationPercent(e.currentTarget.valueAsNumber)} />
+                    </label>
+                    <label>
+                      {t("Graine du tirage", "Split seed")}
+                      <input type="number" min="0" max="4294967295" value={seed()} onInput={(e) => setSeed(e.currentTarget.valueAsNumber)} />
+                    </label>
+                    <label>
+                      {t("Variable à expliquer (Y)", "Response variable (Y)")}
+                      <select
+                        value={dependent()}
+                        onChange={(e) => {
+                          setDependent(e.currentTarget.value);
+                          setVariables(variables().filter((v) => v !== e.currentTarget.value));
+                        }}
+                      >
+                        <option value="">—</option>
+                        <For each={fields()}>{(f) => <option>{f.name}</option>}</For>
+                      </select>
+                    </label>
+                    <label class="mv-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={intercept()}
+                        onChange={(e) => setIntercept(e.currentTarget.checked)}
+                      />
+                      {t("Avec constante", "With intercept")}
+                    </label>
+                  </Show>
+                  <Show when={method() !== "cluster-pca"}>
+                    <label>
+                      {t("Valeurs manquantes", "Missing values")}
+                      <select value={missing()} onChange={(e) => setMissing(e.currentTarget.value)}>
+                        <option value="exclude">{t("Exclure les lignes incomplètes", "Exclude incomplete rows")}</option>
+                        <option value="error">{t("Refuser si valeur manquante", "Reject missing values")}</option>
+                        <option value="median">
+                          {t("Imputation par médiane (exploratoire)", "Median imputation (exploratory)")}
+                        </option>
+                      </select>
+                    </label>
+                  </Show>
+                  <Show when={method() !== "regression"}>
+                    <label class="mv-checkbox">
+                      <input type="checkbox" checked={scale()} onChange={(e) => setScale(e.currentTarget.checked)} />
+                      {method() === "cluster-pca"
+                        ? t("Option avancée : réduire à nouveau les scores", "Advanced: rescale scores")
+                        : t("Centrer et réduire les variables", "Center and scale variables")}
+                    </label>
+                  </Show>
+                  <Show when={method().startsWith("cluster")}>
+                    <label>
+                      {t("Nombre de classes", "Cluster count")}
+                      <input type="number" min="1" max="1500" value={k()} onInput={(e) => setK(+e.currentTarget.value)} />
+                    </label>
+                  </Show>
+                </div>
+                <Show when={method() !== "cluster-pca"}>
+                  <fieldset>
+                    <legend>
+                      {method() === "regression"
+                        ? t("Variables explicatives X", "Explanatory variables X")
+                        : t("Variables quantitatives", "Quantitative variables")}
+                    </legend>
+                    <div class="mv-variables">
+                      <For each={fields().filter((f) => method() !== "regression" || f.name !== dependent())}>
+                        {(f) => (
+                          <label class="mv-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={variables().includes(f.name)}
+                              onChange={(e) =>
+                                setVariables(
+                                  e.currentTarget.checked
+                                    ? [...variables(), f.name]
+                                    : variables().filter((v) => v !== f.name),
+                                )
+                              }
+                            />
+                            {f.name}
+                          </label>
+                        )}
+                      </For>
+                    </div>
+                  </fieldset>
+                </Show>
+                <Show when={method() === "cluster-pca"}>
+                  <Show when={!pcas().length}>
+                    <p>{t("Calculez d’abord une ACP sur cette couche depuis Exploration.", "First compute a PCA on this layer from Exploration.")}</p>
+                  </Show>
+                  <label>
+                    ACP / PCA{" "}
                     <select
-                      value={dependent()}
+                      value={sourcePca()}
                       onChange={(e) => {
-                        setDependent(e.currentTarget.value);
-                        setVariables(variables().filter((v) => v !== e.currentTarget.value));
+                        setSourcePca(e.currentTarget.value);
+                        setComponents([0, 1]);
+                        setScale(false);
                       }}
                     >
                       <option value="">—</option>
-                      <For each={fields()}>{(f) => <option>{f.name}</option>}</For>
+                      <For each={pcas()}>{(a) => <option value={a.id}>{a.name}</option>}</For>
                     </select>
                   </label>
-                  <label class="mv-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={intercept()}
-                      onChange={(e) => setIntercept(e.currentTarget.checked)}
-                    />
-                    {t("Avec constante", "With intercept")}
-                  </label>
-                </Show>
-                <Show when={method() !== "cluster-pca"}>
-                  <label>
-                    {t("Valeurs manquantes", "Missing values")}
-                    <select value={missing()} onChange={(e) => setMissing(e.currentTarget.value)}>
-                      <option value="exclude">{t("Exclure les lignes incomplètes", "Exclude incomplete rows")}</option>
-                      <option value="error">{t("Refuser si valeur manquante", "Reject missing values")}</option>
-                      <option value="median">
-                        {t("Imputation par médiane (exploratoire)", "Median imputation (exploratory)")}
-                      </option>
-                    </select>
-                  </label>
-                </Show>
-                <Show when={method() !== "regression"}>
-                  <label class="mv-checkbox">
-                    <input type="checkbox" checked={scale()} onChange={(e) => setScale(e.currentTarget.checked)} />
-                    {method() === "cluster-pca"
-                      ? t("Option avancée : réduire à nouveau les scores", "Advanced: rescale scores")
-                      : t("Centrer et réduire les variables", "Center and scale variables")}
-                  </label>
-                </Show>
-                <Show when={method().startsWith("cluster")}>
-                  <label>
-                    {t("Distance", "Distance")}
-                    <select
-                      value={distance()}
-                      onChange={(e) => {
-                        setDistance(e.currentTarget.value);
-                        if (e.currentTarget.value === "manhattan" && linkage() === "ward") setLinkage("average");
+                  <div class="mv-inline">
+                    <label>
+                      {t("Seuil d’inertie cumulée (%)", "Cumulative variance threshold (%)")}
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={threshold()}
+                        onInput={(e) => setThreshold(+e.currentTarget.value)}
+                      />
+                    </label>
+                    <button
+                      onClick={() => {
+                        const r = pca()?.result;
+                        if (r) {
+                          const j = r.cumulative.findIndex((v: number) => v >= threshold() - 1e-10);
+                          setComponents(Array.from({ length: j < 0 ? r.rank : j + 1 }, (_, i) => i));
+                        }
                       }}
                     >
-                      <option value="euclidean">Euclidean</option>
-                      <option value="manhattan">Manhattan</option>
-                    </select>
-                  </label>
-                  <label>
-                    {t("Agrégation", "Linkage")}
-                    <select value={linkage()} onChange={(e) => setLinkage(e.currentTarget.value)}>
-                      <option value="ward" disabled={distance() !== "euclidean"}>
-                        Ward.D2
-                      </option>
-                      <option value="single">{t("Simple", "Single")}</option>
-                      <option value="complete">{t("Complète", "Complete")}</option>
-                      <option value="average">{t("Moyenne", "Average")}</option>
-                    </select>
-                  </label>
-                  <label>
-                    {t("Nombre de classes", "Cluster count")}
-                    <input type="number" min="1" max="1500" value={k()} onInput={(e) => setK(+e.currentTarget.value)} />
-                  </label>
-                </Show>
-              </div>
-              <Show when={method() !== "cluster-pca"}>
-                <fieldset>
-                  <legend>
-                    {method() === "regression"
-                      ? t("Variables explicatives X", "Explanatory variables X")
-                      : t("Variables quantitatives", "Quantitative variables")}
-                  </legend>
+                      {t("Sélectionner selon le seuil", "Select by threshold")}
+                    </button>
+                    <button onClick={() => setComponents(Array.from({ length: pca()?.result.rank || 0 }, (_, i) => i))}>
+                      {t("Toutes les composantes non nulles", "All nonzero components")}
+                    </button>
+                  </div>
                   <div class="mv-variables">
-                    <For each={fields().filter((f) => method() !== "regression" || f.name !== dependent())}>
-                      {(f) => (
+                    <For each={pca()?.result.eigenvalues.slice(0, pca()?.result.rank) || []}>
+                      {(_: number, i) => (
                         <label class="mv-checkbox">
                           <input
                             type="checkbox"
-                            checked={variables().includes(f.name)}
+                            checked={components().includes(i())}
                             onChange={(e) =>
-                              setVariables(
+                              setComponents(
                                 e.currentTarget.checked
-                                  ? [...variables(), f.name]
-                                  : variables().filter((v) => v !== f.name),
+                                  ? [...components(), i()].sort((a, b) => a - b)
+                                  : components().filter((v) => v !== i()),
                               )
                             }
                           />
-                          {f.name}
+                          CP{i() + 1} ({fmt(pca()?.result.explained[i()])} %)
                         </label>
                       )}
                     </For>
                   </div>
-                </fieldset>
-              </Show>
-              <Show when={method() === "cluster-pca"}>
-                <label>
-                  ACP / PCA{" "}
-                  <select
-                    value={sourcePca()}
-                    onChange={(e) => {
-                      setSourcePca(e.currentTarget.value);
-                      setComponents([0, 1]);
-                      setScale(false);
-                    }}
-                  >
-                    <option value="">—</option>
-                    <For each={pcas()}>{(a) => <option value={a.id}>{a.name}</option>}</For>
-                  </select>
-                </label>
-                <div class="mv-inline">
-                  <label>
-                    {t("Seuil d’inertie cumulée (%)", "Cumulative variance threshold (%)")}
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={threshold()}
-                      onInput={(e) => setThreshold(+e.currentTarget.value)}
-                    />
-                  </label>
-                  <button
-                    onClick={() => {
-                      const r = pca()?.result;
-                      if (r) {
-                        const j = r.cumulative.findIndex((v: number) => v >= threshold() - 1e-10);
-                        setComponents(Array.from({ length: j < 0 ? r.rank : j + 1 }, (_, i) => i));
-                      }
-                    }}
-                  >
-                    {t("Sélectionner selon le seuil", "Select by threshold")}
-                  </button>
-                  <button onClick={() => setComponents(Array.from({ length: pca()?.result.rank || 0 }, (_, i) => i))}>
-                    {t("Toutes les composantes non nulles", "All nonzero components")}
-                  </button>
-                </div>
-                <div class="mv-variables">
-                  <For each={pca()?.result.eigenvalues || []}>
-                    {(_: number, i) => (
-                      <label class="mv-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={components().includes(i())}
-                          onChange={(e) =>
-                            setComponents(
-                              e.currentTarget.checked
-                                ? [...components(), i()].sort((a, b) => a - b)
-                                : components().filter((v) => v !== i()),
-                            )
-                          }
-                        />
-                        CP{i() + 1} ({fmt(pca()?.result.explained[i()])} %)
-                      </label>
-                    )}
-                  </For>
-                </div>
-                <Show when={scale()}>
-                  <p class="mv-warning">
+                  <Show when={scale()}>
+                    <p class="mv-warning">
+                      {t(
+                        "Réduire les scores donne le même poids aux composantes et change les distances. L’équivalence avec la CAH directe est perdue.",
+                        "Rescaling scores gives all components equal weight and changes distances. Equivalence with direct HAC is lost.",
+                      )}
+                    </p>
+                  </Show>
+                </Show>
+                <Show when={method() === "regression"}>
+                  <p class="mv-muted">
                     {t(
-                      "Réduire les scores donne le même poids aux composantes et change les distances. L’équivalence avec la CAH directe est perdue.",
-                      "Rescaling scores gives all components equal weight and changes distances. Equivalence with direct HAC is lost.",
+                      "Les X sont normalisés en interne pour la stabilité de la SVD. Les coefficients sont restitués dans les unités brutes et standardisées ; cela ne change pas les prédictions.",
+                      "X columns are internally normalized for SVD stability. Coefficients are returned in raw and standardized units; predictions are unchanged.",
                     )}
                   </p>
                 </Show>
-              </Show>
-              <Show when={method() === "regression"}>
-                <p class="mv-muted">
-                  {t(
-                    "Les X sont normalisés en interne pour la stabilité de la SVD. Les coefficients sont restitués dans les unités brutes et standardisées ; cela ne change pas les prédictions.",
-                    "X columns are internally normalized for SVD stability. Coefficients are returned in raw and standardized units; predictions are unchanged.",
-                  )}
-                </p>
-              </Show>
+              </fieldset>
               <Show when={(layer()?.data.features.length || 0) > 500 && method().startsWith("cluster")}>
                 <p class="mv-warning">
                   {t(
@@ -726,10 +613,10 @@ export default function Panel() {
             </Show>
             <section class="mv-history">
               <h3>
-                {t("Analyses conservées", "Saved analyses")} ({analyses().length})
+                {t("Analyses conservées", "Saved analyses")} ({saved().length})
               </h3>
               <div class="mv-history-list">
-                <For each={analyses()}>
+                <For each={saved()}>
                   {(a) => (
                     <button
                       classList={{ active: activeId() === a.id }}
@@ -773,150 +660,61 @@ export default function Panel() {
                     {t("sélection", "selection")} : {selection().length}{" "}
                     <button onClick={() => setSelection([])}>{t("Effacer la sélection", "Clear selection")}</button>
                   </p>
-                  <div class="mv-actions">
-                    <label>
-                      {t("Préfixe des nouvelles colonnes", "New column prefix")}
-                      <input value={prefix()} onInput={(e) => setPrefix(e.currentTarget.value)} />
-                    </label>
-                    <button onClick={add}>{t("Ajouter les résultats à la table", "Add results to table")}</button>
-                    <button
-                      onClick={() => {
-                        setTableWindowStore({
-                          show: true,
-                          editable: true,
-                          identifier: { type: "layer", id: a.layerId },
-                        });
-                      }}
-                    >
-                      {t("Table attributaire", "Attribute table")}
-                    </button>
-                    <button onClick={() => exportData(a)}>CSV ({t("individus", "observations")})</button>
-                    <button onClick={() => report(a, root)}>HTML ({t("rapport", "report")})</button>
-                    <label>
-                      {t("Résultat à cartographier", "Result to map")}
-                      <select
-                        value={output() || Object.keys(outputColumns(a))[0]}
-                        onChange={(e) => setOutput(e.currentTarget.value)}
+                  <Show when={a.kind !== "cluster"}>
+                    <div class="mv-actions">
+                      <label>
+                        {t("Préfixe des nouvelles colonnes", "New column prefix")}
+                        <input value={prefix()} onInput={(e) => setPrefix(e.currentTarget.value)} />
+                      </label>
+                      <button onClick={add}>{t("Ajouter les résultats à la table", "Add results to table")}</button>
+                      <button
+                        onClick={() => {
+                          setTableWindowStore({
+                            show: true,
+                            editable: true,
+                            identifier: { type: "layer", id: a.layerId },
+                          });
+                        }}
                       >
-                        <For each={Object.keys(outputColumns(a))}>{(key) => <option>{key}</option>}</For>
-                      </select>
-                    </label>
-                    <button class="button is-success" onClick={map}>
-                      {t("Créer la carte native", "Create native map")}
-                    </button>
-                  </div>
-                  <Show when={a.result.excluded.length}>
+                        {t("Table attributaire", "Attribute table")}
+                      </button>
+                      <button onClick={() => exportData(a)}>CSV ({t("individus", "observations")})</button>
+                      <button onClick={() => report(a, root)}>HTML ({t("rapport", "report")})</button>
+                      <label>
+                        {t("Résultat à cartographier", "Result to map")}
+                        <select
+                          value={output() || Object.keys(outputColumns(a))[0]}
+                          onChange={(e) => setOutput(e.currentTarget.value)}
+                        >
+                          <For each={Object.keys(outputColumns(a))}>{(key) => <option>{key}</option>}</For>
+                        </select>
+                      </label>
+                      <button class="button is-success" onClick={map}>
+                        {t("Créer la carte native", "Create native map")}
+                      </button>
+                    </div>
+                  </Show>
+                  <Show when={a.kind !== "cluster" && a.result.excluded.length}>
                     <details>
                       <summary>{t("Individus exclus", "Excluded observations")}</summary>
                       <p>{a.result.excluded.map((row: number) => a.labels[row]).join(", ")}</p>
                     </details>
                   </Show>
                   <Show when={a.kind === "regression"}>
-                    <RegressionResults a={a} t={t} />
-                    <Table
-                      title={t("Comparer les modèles conservés", "Compare saved models")}
-                      headers={["Modèle", "Y", "X", "n", "R²", "R² ajusté", "RMSE", "MAE"]}
-                      rows={() =>
-                        analyses()
-                          .filter((b) => b.kind === "regression")
-                          .map((b) => [
-                            b.name,
-                            b.result.y,
-                            b.result.x.join(" + "),
-                            b.result.n,
-                            b.result.r2,
-                            b.result.adjustedR2,
-                            b.result.rmse,
-                            b.result.mae,
-                          ])
-                      }
-                    />
+                    <RegressionValidationResults a={a} t={t} onMap={() => setCompact(true)} />
+                    <details>
+                      <summary>{t("Ajustement et diagnostics d’entraînement", "Training fit and diagnostics")}</summary>
+                      <RegressionResults a={a} t={t} />
+                    </details>
                   </Show>
                   <Show when={a.kind === "pca"}>
                     <PcaResults a={enrichPca(a)} t={t} onCluster={() => launchPcaCluster(a)} />
                   </Show>
                   <Show when={a.kind === "cluster"}>
-                    <div class="mv-class-edit">
-                      <For each={a.classNames}>
-                        {(label, i) => (
-                          <label>
-                            <input
-                              type="color"
-                              value={a.colors[i() % a.colors.length]}
-                              onChange={(e) => {
-                                const colors = [...a.colors];
-                                colors[i()] = e.currentTarget.value;
-                                const next = { ...JSON.parse(JSON.stringify(unwrap(a))), colors };
-                                saveAnalysis(next);
-                                syncClassMaps(next);
-                              }}
-                            />
-                            <input
-                              aria-label={`Classe ${i() + 1}`}
-                              value={label}
-                              onChange={(e) => {
-                                const names = [...a.classNames];
-                                names[i()] = e.currentTarget.value;
-                                const next = { ...JSON.parse(JSON.stringify(unwrap(a))), classNames: names };
-                                saveAnalysis(next);
-                                syncClassMaps(next);
-                              }}
-                            />
-                            <button
-                              onClick={() =>
-                                setSelection(a.result.groups[i()].map((ix: number) => a.keys[a.result.indices[ix]]))
-                              }
-                            >
-                              {t("Sélectionner", "Select")}
-                            </button>
-                          </label>
-                        )}
-                      </For>
-                    </div>
-                    <ClusterResults a={a} t={t} onCut={recut} />
-                    <section>
-                      <h3>{t("Comparer deux classifications", "Compare two classifications")}</h3>
-                      <select value={compareId()} onChange={(e) => setCompareId(e.currentTarget.value)}>
-                        <option value="">—</option>
-                        <For each={analyses().filter((b) => b.kind === "cluster" && b.id !== a.id)}>
-                          {(b) => <option value={b.id}>{b.name}</option>}
-                        </For>
-                      </select>
-                      <Show when={comparison()} keyed>
-                        {(c) => (
-                          <>
-                            <ComparisonMaps a={a} b={analyses().find((b) => b.id === compareId())!} />
-                            <p>
-                              ARI = <strong>{fmt(c.ari)}</strong> · n {t("commun", "common")} = {c.n}
-                            </p>
-                            <Table
-                              title={t("Table de contingence", "Contingency table")}
-                              headers={["A / B", ...c.columns.map(String)]}
-                              rows={() => c.counts.map((row: number[], i: number) => [c.rows[i], ...row])}
-                            />
-                            <button onClick={alignColors}>
-                              {t("Rapprocher les couleurs de B avec A", "Match B colors to A")}
-                            </button>
-                            <Table
-                              title={t("Comparaison des effectifs et profils", "Count and profile comparison")}
-                              headers={["Analyse", "Classe", "n", ...a.result.variables]}
-                              rows={() =>
-                                [a, analyses().find((b) => b.id === compareId())!].flatMap((b) =>
-                                  b.result.profiles.classes.map((c: any) => [
-                                    b.name,
-                                    c.class,
-                                    c.n,
-                                    ...a.result.variables.map(
-                                      (v: string) => c.standardized[b.result.variables.indexOf(v)] ?? null,
-                                    ),
-                                  ]),
-                                )
-                              }
-                            />
-                          </>
-                        )}
-                      </Show>
-                    </section>
+                    <ClusterResults
+                      a={a} t={t} onCut={recut}
+                      standardized={standardizedProfiles()} onStandardized={setStandardizedProfiles}
+                    />
                   </Show>
                 </section>
               )}

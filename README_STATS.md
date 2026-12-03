@@ -33,9 +33,13 @@ Pour le manuel original local : `cd docs`, `npm ci --ignore-scripts`, `npm run b
 
 ## Démarrage pédagogique
 
-Ouvrir « Analyse statistique multivariée » dans le menu gauche, puis le bouton d'ouverture. Charger les données pédagogiques pour commencer un exercice vierge, ou importer `stats-demo.mjson` avec le bouton d'import de projet natif de Magrit pour retrouver les analyses préparées.
+Dans **Gestion des couches**, ouvrez **Choix d’une fonctionnalité de représentation ou d’analyse** pour la couche souhaitée, puis **Exploration**. Choisissez la régression linéaire multiple, l’ACP ou la CAH. Le projet `stats-demo.mjson` s’ouvre via **Importer un projet Magrit** et permet de retrouver des analyses déjà enregistrées.
 
-Le panneau conserve les analyses dans les couches du projet. Les sorties peuvent être ajoutées à la table attributaire et cartographiées avec des couches et légendes natives, éditables dans les outils habituels de Magrit. Les graphiques sont reconstruits à partir des résultats sauvegardés.
+- **CAH.** Choisissez des variables numériques de la couche, ou les composantes d’une ACP enregistrée sur cette couche. La classification utilise Ward.D2 et la distance euclidienne. Le nombre de classes, le dendrogramme et les profils moyens s’actualisent à chaque nouvelle coupure. La normalisation des profils modifie leur affichage.
+- **Régression.** Le partage aléatoire utilise par défaut 25 % des entités pour la validation et la graine 42. Réglez ces paramètres avant de calculer. La carte et le nuage de validation utilisent les lignes complètes réservées. Le biais est la moyenne des résidus `observé − prédit`. Ce partage est aléatoire et peut placer des entités voisines de part et d’autre.
+- **Prédiction.** Importez une autre couche ou une table avec les mêmes prédicteurs numériques et les mêmes unités. Les coefficients appris sont appliqués directement aux nouvelles données. Les lignes aux prédicteurs manquants conservent une prédiction vide. Les résultats s’exportent en CSV et une couche géographique peut être cartographiée.
+
+Les analyses restent enregistrées dans la couche du projet Magrit. Les sorties de régression et d’ACP peuvent être ajoutées à la table attributaire et cartographiées avec des couches et légendes natives.
 
 ## État de validation
 

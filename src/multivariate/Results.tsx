@@ -3,8 +3,7 @@ import * as Plot from "@observablehq/plot";
 import jStat from "jstat";
 import Chart from "./Chart";
 import Table, { fmt } from "./Table";
-import { AnalysisRecord, selectKeys, COLORS } from "./store";
-import { mean, cutTree, profiles } from "./engine";
+import { AnalysisRecord, selectKeys } from "./store";
 import { exportSvg } from "./exports";
 import { correlationCircleDimensions } from "./svg-export";
 export const pointKeys = (a: AnalysisRecord) => a.result.indices.map((row: number) => a.keys[row]);
@@ -42,8 +41,8 @@ export function RegressionResults(props: { a: AnalysisRecord; t: (fr: string, en
     <>
       <p class="mv-notice">
         {t(
-          "Performances sur l’échantillon d’ajustement ; aucune validation externe. Résidu = observé − prédit. Les tests supposent des erreurs indépendantes, homoscédastiques et normalement distribuées pour les petits échantillons. L’autocorrélation spatiale peut invalider les p-values. Une association ne démontre pas une causalité.",
-          "Training performance only; no external validation. Residual = observed − predicted. Tests assume independent, homoscedastic errors and normality in small samples. Spatial autocorrelation can invalidate p-values. Association does not establish causality.",
+          "Indicateurs calculés sur l’échantillon d’ajustement. Résidu = observé − prédit. Les tests supposent des erreurs indépendantes, homoscédastiques et normalement distribuées pour les petits échantillons. L’autocorrélation spatiale peut invalider les p-values. Une association ne démontre pas une causalité.",
+          "Metrics computed on the training sample. Residual = observed − predicted. Tests assume independent, homoscedastic errors and normality in small samples. Spatial autocorrelation can invalidate p-values. Association does not establish causality.",
         )}
       </p>
       <p>
@@ -617,332 +616,46 @@ export function ClusterResults(props: {
   a: AnalysisRecord;
   t: (fr: string, en: string) => string;
   onCut: (k: number) => void;
+  standardized: boolean;
+  onStandardized: (value: boolean) => void;
 }) {
-  const [variable, setVariable] = createSignal(0),
-    [ax, setAx] = createSignal(0),
-    [ay, setAy] = createSignal(1);
-  const t = props.t,
-    r = () => props.a.result,
-    keys = () => pointKeys(props.a);
-  const profile = () =>
-    r().profiles.classes.flatMap((c: any) =>
-      r().variables.map((v: string, j: number) => ({
-        variable: v,
-        value: c.standardized[j],
-        class: props.a.classNames[c.class - 1],
-        color: props.a.colors[(c.class - 1) % props.a.colors.length],
-      })),
-    );
-  const color = () => ({ domain: props.a.classNames, range: props.a.colors, legend: true });
-  const pts = () =>
-    r().indices.map((row: number, i: number) => ({
-      x: r().projection?.[i]?.[ax()] ?? 0,
-      y: r().projection?.[i]?.[ay()] ?? 0,
-      key: keys()[i],
-      label: props.a.labels[row],
-      class: props.a.classNames[r().labels[i] - 1],
-      color: props.a.colors[(r().labels[i] - 1) % props.a.colors.length],
-    }));
+  const t = props.t;
+  const r = () => props.a.result;
   return (
     <>
-      <p>
-        {t(
-          "La CAH regroupe progressivement les individus proches. Ward.D2 minimise l’augmentation de l’inertie intra-classe et exige la distance euclidienne. Les profils reviennent toujours aux variables initiales. Une silhouette négative signale une affectation discutable.",
-          "HAC progressively joins nearby observations. Ward.D2 minimizes within-cluster inertia increase and requires Euclidean distance. Profiles always return to original variables. Negative silhouettes indicate questionable membership.",
-        )}
-      </p>
       <label>
-        {t("Nombre de classes", "Number of clusters")}{" "}
+        {t("Nombre de classes", "Number of clusters")}
         <input
-          aria-label="Nombre de classes / Number of clusters"
-          type="number"
-          min="1"
-          max={r().n}
-          value={r().k}
-          onChange={(e) => props.onCut(+e.currentTarget.value)}
-        />
-        <input
-          aria-label="Coupure / Cut"
-          type="range"
-          min="1"
-          max={Math.min(r().n, 20)}
-          value={r().k}
-          onChange={(e) => props.onCut(+e.currentTarget.value)}
-        />
-      </label>
-      <p>
-        {r().tree.linkage} / {r().tree.distance}; {t("Silhouette moyenne", "Mean silhouette")}:{" "}
-        <strong>{fmt(r().silhouetteMean)}</strong>
-      </p>
-      <Dendrogram a={props.a} onCut={props.onCut} t={t} />
-      <div class="mv-plots">
-        <Chart
-          title={t(
-            "Profils standardisés des classes — variables initiales",
-            "Standardized class profiles — original variables",
-          )}
-          options={() => ({
-            marginBottom: 100,
-            x: { tickRotate: -40 },
-            y: { grid: true, label: "Écarts-types / SD" },
-            color: color(),
-            marks: [
-              Plot.ruleY([0]),
-              Plot.lineY(profile(), { x: "variable", y: "value", stroke: "class", marker: "circle", tip: true }),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Heatmap des profils", "Profile heatmap")}
-          options={() => ({
-            marginBottom: 100,
-            x: { tickRotate: -40 },
-            color: { scheme: "RdBu", pivot: 0, legend: true },
-            marks: [Plot.cell(profile(), { x: "variable", y: "class", fill: "value", tip: true })],
-          })}
-        />
-        <Chart
-          title={t("Profils en barres", "Profile bars")}
-          options={() => ({
-            marginBottom: 100,
-            x: { tickRotate: -50 },
-            color: color(),
-            marks: [
-              Plot.ruleY([0]),
-              Plot.barY(profile(), { x: "variable", y: "value", fx: "class", fill: "class", tip: true }),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Effectifs des classes", "Cluster counts")}
-          options={() => ({
-            color: color(),
-            marks: [
-              Plot.barY(r().profiles.classes, {
-                x: (d: any) => props.a.classNames[d.class - 1],
-                y: "n",
-                fill: (d: any) => props.a.classNames[d.class - 1],
-                tip: true,
-              }),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Silhouettes individuelles", "Individual silhouettes")}
-          options={() => ({
-            x: { label: "Silhouette", domain: [-1, 1] },
-            y: { axis: null },
-            color: color(),
-            marks: [
-              Plot.ruleX([0]),
-              Plot.barX(
-                r()
-                  .silhouette.map((v: number, i: number) => ({
-                    v,
-                    i,
-                    label: props.a.labels[r().indices[i]],
-                    class: props.a.classNames[r().labels[i] - 1],
-                  }))
-                  .sort((a: any, b: any) => a.class.localeCompare(b.class) || b.v - a.v),
-                { x: "v", y: "i", fill: "class", title: "label", tip: true },
-              ),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Hauteurs d’agrégation", "Merge heights")}
-          options={() => ({
-            x: { label: "Fusion / Merge" },
-            y: { label: "Hauteur / Height" },
-            marks: [
-              Plot.lineY(
-                r().tree.merges.map((m: any, i: number) => ({ i: i + 1, height: m.height })),
-                { x: "i", y: "height", stroke: "#287c66", tip: true },
-              ),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Sauts d’agrégation", "Merge height jumps")}
-          options={() => ({
-            marks: [
-              Plot.barY(
-                r().tree.merges.map((m: any, i: number) => ({
-                  i: i + 1,
-                  jump: m.height - (r().tree.merges[i - 1]?.height || 0),
-                })),
-                { x: "i", y: "jump", fill: "#287c66", tip: true },
-              ),
-            ],
-          })}
-        />
-        <Chart
-          title={t("Inertie intra selon le nombre de classes", "Within inertia by cluster count")}
-          options={() => ({
-            x: { label: "k" },
-            y: { label: "Somme des carrés euclidiens / Euclidean SS" },
-            marks: [
-              Plot.lineY(
-                Array.from({ length: Math.min(15, r().n) }, (_, i) => ({
-                  k: i + 1,
-                  v: profiles(r().inputData, cutTree(r().tree, i + 1).labels).within,
-                })),
-                { x: "k", y: "v", marker: "circle", stroke: "#287c66", tip: true },
-              ),
-            ],
-          })}
-        />
-      </div>
-      <label>
-        {t("Variable du boxplot", "Boxplot variable")}
-        <select value={variable()} onChange={(e) => setVariable(+e.currentTarget.value)}>
-          <For each={r().variables}>{(v: string, i) => <option value={i()}>{v}</option>}</For>
-        </select>
-      </label>
-      <Chart
-        title={t("Distribution par classe", "Distribution by cluster")}
-        options={() => ({
-          color: color(),
-          y: { label: r().variables[variable()] },
-          marks: [
-            Plot.boxY(
-              r().data.map((v: number[], i: number) => ({
-                v: v[variable()],
-                class: props.a.classNames[r().labels[i] - 1],
-              })),
-              { x: "class", y: "v", fill: "class" },
-            ),
-          ],
-        })}
-      />
-      <Show when={r().projection}>
-        <div class="mv-inline">
-          <label>
-            CP X{" "}
-            <select value={ax()} onChange={(e) => setAx(+e.currentTarget.value)}>
-              <For each={r().projection?.[0]}>{(_: number, i) => <option value={i()}>CP{i() + 1}</option>}</For>
-            </select>
-          </label>
-          <label>
-            CP Y{" "}
-            <select value={ay()} onChange={(e) => setAy(+e.currentTarget.value)}>
-              <For each={r().projection?.[0]}>{(_: number, i) => <option value={i()}>CP{i() + 1}</option>}</For>
-            </select>
-          </label>
-        </div>
-        <Chart
-          title={t("CAH sur ACP — individus et centres des classes", "HAC on PCA — individuals and cluster centers")}
-          points={pts}
-          options={() => {
-            const centers = r().groups.map((g: number[], i: number) => ({
-              x: mean(g.map((j) => pts()[j].x)),
-              y: mean(g.map((j) => pts()[j].y)),
-              class: props.a.classNames[i],
-            }));
-            return {
-              x: { label: `CP${ax() + 1}` },
-              y: { label: `CP${ay() + 1}` },
-              color: color(),
-              marks: [
-                Plot.ruleX([0]),
-                Plot.ruleY([0]),
-                Plot.line(
-                  r().groups.flatMap((g: number[], i: number) =>
-                    hull(g.map((j) => pts()[j])).map((p: any) => ({ ...p, class: props.a.classNames[i] })),
-                  ),
-                  { x: "x", y: "y", stroke: "class", strokeOpacity: 0.5 },
-                ),
-                Plot.dot(pts(), { x: "x", y: "y", fill: "class", title: "label", r: 4, tip: true }),
-                Plot.dot(centers, { x: "x", y: "y", fill: "class", stroke: "black", r: 9, symbol: "cross", tip: true }),
-              ],
-            };
+          type="number" min="1" max={r().n} value={r().k}
+          onChange={(e) => {
+            const count = e.currentTarget.valueAsNumber;
+            if (Number.isInteger(count) && count >= 1 && count <= r().n) props.onCut(count);
+            else e.currentTarget.value = String(r().k);
           }}
         />
-        <Chart
-          title={t("Profils sur les composantes sélectionnées", "Profiles on selected components")}
-          options={() => ({
-            color: color(),
-            marks: [
-              Plot.ruleY([0]),
-              Plot.lineY(
-                r().groups.flatMap((g: number[], i: number) =>
-                  r().selectedComponents.map((c: number) => ({
-                    cp: `CP${c + 1}`,
-                    value: mean(g.map((j) => r().projection[j][c])),
-                    class: props.a.classNames[i],
-                  })),
-                ),
-                { x: "cp", y: "value", stroke: "class", marker: "circle", tip: true },
-              ),
-            ],
-          })}
+      </label>
+      <label>
+        {t("Coupure du dendrogramme", "Dendrogram cut")}
+        <input
+          type="range" min="1" max={r().n} value={r().k}
+          onChange={(e) => props.onCut(e.currentTarget.valueAsNumber)}
         />
-      </Show>
+      </label>
+      <Dendrogram a={props.a} onCut={props.onCut} t={t} />
+      <label class="mv-checkbox">
+        <input type="checkbox" checked={props.standardized} onChange={(e) => props.onStandardized(e.currentTarget.checked)} />
+        {t("Normaliser les profils (écarts-types)", "Standardize profiles (standard deviations)")}
+      </label>
       <Table
-        title={t("Effectifs et silhouettes", "Counts and silhouettes")}
-        headers={["Classe", "n", "Proportion", "Silhouette"]}
-        rows={() =>
-          r().profiles.classes.map((c: any, i: number) => [
-            props.a.classNames[i],
-            c.n,
-            c.proportion,
-            r().silhouetteByClass[i],
-          ])
-        }
-      />
-      <Table
-        title={t("Inerties — espace de classification", "Inertia — clustering space")}
-        headers={["Totale", "Intra", "Inter", "Inter / total"]}
-        rows={() => {
-          const p = profiles(r().inputData, r().labels);
-          return [[p.total, p.within, p.between, p.betweenRatio]];
-        }}
-      />
-      <p>
-        {t(
-          "Inerties : sommes de carrés euclidiens dans l’espace de classification ; pour Manhattan et les liaisons autres que Ward, elles restent descriptives et ne sont pas le critère optimisé.",
-          "Inertia: Euclidean sums of squares in the clustering space; for Manhattan and non-Ward linkages these are descriptive, not the optimized criterion.",
-        )}
-      </p>
-      <For each={["means", "medians", "sds", "standardized"]}>
-        {(key) => (
-          <Table
-            title={key + " — " + t("variables initiales", "original variables")}
-            headers={["Classe", ...r().variables]}
-            rows={() => r().profiles.classes.map((c: any, i: number) => [props.a.classNames[i], ...c[key]])}
-          />
-        )}
-      </For>
-      <Table
-        title={t("Affectations individuelles", "Individual memberships")}
-        headers={["ID", "Classe", "Silhouette"]}
-        keys={keys}
-        rows={() =>
-          r().indices.map((row: number, i: number) => [
-            props.a.labels[row],
-            props.a.classNames[r().labels[i] - 1],
-            r().silhouette[i],
-          ])
-        }
+        title={t("Profils des classes · variables initiales", "Class profiles · original variables")}
+        headers={[t("Classe", "Class"), t("Effectif", "Count"), ...r().variables]}
+        rows={() => r().profiles.classes.map((profile: {
+          class: number; n: number; means: number[]; standardized: number[];
+        }) => [
+          props.a.classNames[profile.class - 1], profile.n,
+          ...(props.standardized ? profile.standardized : profile.means),
+        ])}
       />
     </>
   );
-}
-
-function hull(points: { x: number; y: number }[]) {
-  if (points.length < 3) return [];
-  const p = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  const cross = (o: any, a: any, b: any) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: any[] = [],
-    upper: any[] = [];
-  for (const a of p) {
-    while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), a) <= 0) lower.pop();
-    lower.push(a);
-  }
-  for (const a of [...p].reverse()) {
-    while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), a) <= 0) upper.pop();
-    upper.push(a);
-  }
-  const h = [...lower.slice(0, -1), ...upper.slice(0, -1)];
-  return h.length >= 3 ? [...h, h[0]] : [];
 }
