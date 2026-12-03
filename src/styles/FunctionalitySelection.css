@@ -15,3 +15,20 @@
 .functionality-selection .card.is-disabled {
     cursor: not-allowed;
 }
+.multivariate-exploration {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 0;
+  border-inline-start: solid 4px var(--bulma-warning);
+  text-align: start;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+
+.multivariate-exploration:hover {
+  background: var(--bulma-background);
+}

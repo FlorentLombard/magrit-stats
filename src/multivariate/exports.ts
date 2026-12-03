@@ -79,7 +79,7 @@ export function report(a: AnalysisRecord, root: HTMLElement) {
     .join("");
   download(
     `${a.name}.html`,
-    `<!doctype html><meta charset="utf-8"><title>${escape(a.name)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #ccc;padding:6px}svg{max-width:100%;height:auto}</style><h1>${escape(a.name)}</h1><p>Magrit – Analyse multivariée, version dérivée GPL-3.0-or-later. ${escape(a.created)}</p><p>n=${a.result.n}; exclusions=${a.result.excluded.length}; imputations=${a.result.imputed.length}. Les scores de régression sont calculés sur l’échantillon d’ajustement, sans validation externe.</p><pre>${escape(JSON.stringify(a.parameters, null, 2))}</pre>${tables}${graphics}<script type="application/json" id="analysis">${JSON.stringify(a).replaceAll("<", "\\u003c")}</script>`,
+    `<!doctype html><meta charset="utf-8"><title>${escape(a.name)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #ccc;padding:6px}svg{max-width:100%;height:auto}</style><h1>${escape(a.name)}</h1><p>Magrit – Analyse multivariée, version dérivée GPL-3.0-or-later. ${escape(a.created)}</p><p>n=${a.result.n}; exclusions=${a.result.excluded.length}; imputations=${a.result.imputed.length}.${a.kind === "regression" ? " Les scores sont présentés par échantillon." : ""}</p><pre>${escape(JSON.stringify(a.parameters, null, 2))}</pre>${tables}${graphics}<script type="application/json" id="analysis">${JSON.stringify(a).replaceAll("<", "\\u003c")}</script>`,
     "text/html",
   );
 }

@@ -62,10 +62,12 @@ export function addColumns(a: AnalysisRecord, prefix: string) {
 function rHasMissing(a: AnalysisRecord, v: any[]) {
   return a.result.excluded.length > 0 || v.some((x) => x === null);
 }
-export function makeMap(a: AnalysisRecord, column: string, title: string, prefix: string) {
+export function makeMap(
+  a: AnalysisRecord, column: string, title: string, prefix: string,
+  explicitValues?: (number | null)[],
+) {
   const source = layersDescriptionStore.layers.find((l) => l.id === a.layerId)!;
-  const cols = outputColumns(a);
-  const values = cols[column];
+  const values = explicitValues ?? outputColumns(a)[column];
   if (!values) throw Error("Variable absente / Missing output.");
   const field = `${prefix}_${column}`;
   const rowByKey = new Map(a.result.indices.map((row: number, i: number) => [a.keys[row], i]));
@@ -113,7 +115,7 @@ export function makeMap(a: AnalysisRecord, column: string, title: string, prefix
         name: field,
         dataType: categorical ? "string" : "number",
         type: categorical ? "categorical" : "ratio",
-        hasMissingValues: a.result.excluded.length > 0,
+        hasMissingValues: values.length < data.features.length || values.some((value) => value === null),
       },
     ],
     multivariate: [],

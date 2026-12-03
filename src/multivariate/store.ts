@@ -31,6 +31,8 @@ export interface AnalysisRecord {
   fields: string[];
   sourcePca?: string;
 }
+export type ExplorationMethod = "regression" | "pca" | "cluster";
+export const [explorationRequest, openExploration] = createSignal<{ layerId: string; method: ExplorationMethod }>();
 export const [panelOpen, setPanelOpen] = createSignal(false);
 export const [activeId, setActiveId] = createSignal("");
 export const [selection, setSelection] = createSignal<string[]>([]);

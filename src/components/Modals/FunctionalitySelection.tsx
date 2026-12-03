@@ -52,6 +52,7 @@ import { AnalysisOperationType, ProcessingOperationType, RepresentationType } fr
 
 // Styles
 import '../../styles/FunctionalitySelection.css';
+import { openExploration, type ExplorationMethod } from '../../multivariate/store';
 
 const functionalityDescriptions: Partial<FunctionalityDescription>[] = [
   {
@@ -216,7 +217,12 @@ export default function FunctionalitySelection(): JSX.Element {
   if (!functionalitySelectionStore.id) {
     throw new Error('No layer or table id provided');
   }
-  const { LL } = useI18nContext();
+  const { LL, locale } = useI18nContext();
+  const explorations: { method: ExplorationMethod; fr: string; en: string }[] = [
+    { method: 'regression', fr: 'Régression linéaire multiple', en: 'Multiple linear regression' },
+    { method: 'cluster', fr: 'Classification ascendante hiérarchique (CAH)', en: 'Hierarchical agglomerative clustering (HAC)' },
+    { method: 'pca', fr: 'Analyse en composantes principales (ACP)', en: 'Principal component analysis (PCA)' },
+  ];
   const [
     selectedFunctionality,
     setSelectedFunctionality,
@@ -521,6 +527,24 @@ export default function FunctionalitySelection(): JSX.Element {
                   />
                 }
               </For>
+              <Show when={displayAnalysis() && functionalitySelectionStore.type === 'layer'}>
+                <For each={explorations}>
+                  {(analysis) => (
+                    <button
+                      type="button"
+                      class="card multivariate-exploration"
+                      onClick={() => {
+                        const layerId = functionalitySelectionStore.id!;
+                        setFunctionalitySelectionStore({ show: false, id: '', type: '' });
+                        openExploration({ layerId, method: analysis.method });
+                      }}
+                    >
+                      <ImStatsBars aria-hidden="true" />
+                      {locale() === 'en' ? analysis.en : analysis.fr}
+                    </button>
+                  )}
+                </For>
+              </Show>
             </div>
           </section>
         </Show>

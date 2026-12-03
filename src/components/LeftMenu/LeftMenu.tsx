@@ -21,7 +21,6 @@ import ImportSection from './ImportSection.tsx';
 import LayoutFeatures from './LayoutFeatures.tsx';
 import ProjectionSection from './ProjectionSection.tsx';
 import ChevronIcon from '../Icons/ChevronIcon.tsx';
-import { StatsMenu } from '../../multivariate/Panel.tsx';
 
 // Styles
 import '../../styles/LeftMenu.css';
@@ -33,7 +32,7 @@ export function openLayerManager() {
 }
 
 export default function LeftMenu(): JSX.Element {
-  const { LL, locale } = useI18nContext();
+  const { LL } = useI18nContext();
 
   const expandOrHide = (sectionNumber: number) => {
     if (expandedSection() !== sectionNumber) {
@@ -116,17 +115,6 @@ export default function LeftMenu(): JSX.Element {
         <LayerManager/>
       </div>
     </Collapse>
-
-    <div class="left-menu__title" onClick={() => expandOrHide(7)}>
-      <div class="left-menu__title-inner">
-        <span>∑</span>
-        <span>{locale() === 'en' ? 'Multivariate statistical analysis' : 'Analyse statistique multivariée'}</span>
-      </div>
-      <button class={`chevron-button ${expandedSection() === 7 ? 'is-active' : ''}`}>
-        <ChevronIcon/>
-      </button>
-    </div>
-    <Collapse value={expandedSection() === 7}><StatsMenu/></Collapse>
 
     <div class="left-menu__title" onClick={() => expandOrHide(5)}>
       <div class="left-menu__title-inner">
