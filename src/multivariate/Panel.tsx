@@ -26,11 +26,11 @@ import {
   selection,
   setSelection,
 } from "./store";
-import { outputColumns, addColumns, makeMap, syncClassMaps } from "./integration";
+import { outputColumns, addColumns, makeMap, syncClassMaps, type ResidualRepresentation } from "./integration";
 import { exportData, report, download } from "./exports";
 import { RegressionResults, PcaResults, ClusterResults } from "./Results";
 import { fmt } from "./Table";
-import { RegressionValidationResults } from "./RegressionValidationResults";
+import { RegressionValidationResults, ResidualRepresentationSelect } from "./RegressionValidationResults";
 import "./styles.css";
 export default function Panel() {
   const { locale } = useI18nContext();
@@ -54,6 +54,7 @@ export default function Panel() {
     [error, setError] = createSignal(""),
     [message, setMessage] = createSignal(""),
     [output, setOutput] = createSignal(""),
+    [residualRepresentation, setResidualRepresentation] = createSignal<ResidualRepresentation>("choropleth"),
     [validationPercent, setValidationPercent] = createSignal(25),
     [seed, setSeed] = createSignal(42),
     [compact, setCompact] = createSignal(false);
@@ -220,23 +221,18 @@ export default function Panel() {
       setBusy(false);
     }
   };
-  const map = () => {
+  const map = (column = output()) => {
     const a = current();
     if (!a) return;
     try {
       makeMap(
-        a,
-        output() || Object.keys(outputColumns(a))[0],
-        `${a.name} · ${output() || Object.keys(outputColumns(a))[0]}`,
-        prefix(),
+        a, column,
+        column === "class" ? `${a.name} · ${t("Classes", "Clusters")}` : `${a.name} · ${column}`,
+        prefix(), undefined,
+        column === "residual" || column === "residual_std" ? residualRepresentation() : "choropleth",
       );
       setCompact(true);
-      setMessage(
-        t(
-          "Carte créée : ses couleurs, sa légende et sa mise en page sont modifiables dans les outils natifs de Magrit.",
-          "Map created: edit colors, legend and layout using Magrit’s native tools.",
-        ),
-      );
+      setMessage(t("Carte créée.", "Map created."));
     } catch (e) {
       setError(String(e));
     }
@@ -689,8 +685,11 @@ export default function Panel() {
                           <For each={Object.keys(outputColumns(a))}>{(key) => <option>{key}</option>}</For>
                         </select>
                       </label>
-                      <button class="button is-success" onClick={map}>
-                        {t("Créer la carte native", "Create native map")}
+                      <Show when={output() === "residual" || output() === "residual_std"}>
+                        <ResidualRepresentationSelect t={t} value={residualRepresentation()} onChange={setResidualRepresentation} />
+                      </Show>
+                      <button class="button is-success" onClick={() => map()}>
+                        {t("Créer la carte", "Create map")}
                       </button>
                     </div>
                   </Show>
@@ -701,7 +700,10 @@ export default function Panel() {
                     </details>
                   </Show>
                   <Show when={a.kind === "regression"}>
-                    <RegressionValidationResults a={a} t={t} onMap={() => setCompact(true)} />
+                    <RegressionValidationResults
+                      a={a} t={t} onMap={() => setCompact(true)}
+                      representation={residualRepresentation()} onRepresentation={setResidualRepresentation}
+                    />
                     <details>
                       <summary>{t("Ajustement et diagnostics d’entraînement", "Training fit and diagnostics")}</summary>
                       <RegressionResults a={a} t={t} />
@@ -711,6 +713,9 @@ export default function Panel() {
                     <PcaResults a={enrichPca(a)} t={t} onCluster={() => launchPcaCluster(a)} />
                   </Show>
                   <Show when={a.kind === "cluster"}>
+                    <button class="button is-success" onClick={() => map("class")}>
+                      {t("Créer la carte des classes", "Create cluster map")}
+                    </button>
                     <ClusterResults
                       a={a} t={t} onCut={recut}
                       standardized={standardizedProfiles()} onStandardized={setStandardizedProfiles}

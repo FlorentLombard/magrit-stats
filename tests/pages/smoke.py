@@ -90,7 +90,7 @@ with sync_playwright() as pw:
     expect(page.get_by_role("heading", name="Cercle des corrélations")).to_be_visible()
     expect(page.get_by_role("heading", name="Variance expliquée et cumulée")).to_be_visible()
     page.get_by_label("Résultat à cartographier").select_option("CP1")
-    page.get_by_role("button", name="Créer la carte native").click()
+    page.get_by_role("button", name="Créer la carte").click()
     expect(page.get_by_role("status").filter(has_text="Carte créée")).to_be_visible()
     page.get_by_role("button", name="Fermer", exact=True).click()
     print("PCA and score map OK", flush=True)
@@ -107,6 +107,11 @@ with sync_playwright() as pw:
     normalized = profile.inner_text()
     results.get_by_role("checkbox", name="Normaliser les profils (écarts-types)").uncheck()
     expect(profile).not_to_have_text(normalized)
+    expect(results.get_by_role("heading", name="Graphique des profils de classes")).to_be_visible()
+    results.get_by_label("Variable du graphique").select_option(label="HIGH_EDU_2023")
+    page.get_by_role("button", name="Créer la carte des classes").click()
+    expect(page.get_by_role("button", name="Agrandir")).to_be_visible()
+    page.get_by_role("button", name="Agrandir").click()
     page.get_by_label("Source de la CAH").select_option("cluster-pca")
     page.locator(".mv-form select").filter(has=page.locator("option", has_text="Recette ACP")).select_option(label="Recette ACP")
     run_analysis(page, "Recette CAH sur ACP", predictors=[])
@@ -117,13 +122,18 @@ with sync_playwright() as pw:
     page.get_by_label("Variable à expliquer (Y)").select_option("LIFE_EXP_2022")
     run_analysis(page, "Recette régression")
     expect(page.get_by_role("heading", name="Observé et prédit · validation")).to_be_visible()
-    for metric in ("MAE", "RMSE", "Biais"):
+    for metric in ("R²", "MAE", "RMSE", "Biais"):
         expect(page.get_by_role("columnheader", name=metric, exact=True).first).to_be_visible()
     validated = download_from(page, "Exporter la validation (CSV)")
     with validated.path().open(encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == 6
     assert all(abs(float(row["observed"]) - float(row["predicted"]) - float(row["residual"])) < 1e-10 for row in rows)
+    page.get_by_role("button", name="Cartographier les résidus de validation").click()
+    expect(page.get_by_role("button", name="Agrandir")).to_be_visible()
+    page.get_by_role("button", name="Agrandir").click()
+
+    page.get_by_label("Représentation des résidus").select_option("proportionalSymbols")
     page.get_by_role("button", name="Cartographier les résidus de validation").click()
     expect(page.get_by_role("button", name="Agrandir")).to_be_visible()
     page.get_by_role("button", name="Agrandir").click()
@@ -141,7 +151,11 @@ with sync_playwright() as pw:
         assert download_from(page, name).suggested_filename.endswith(suffix)
     saved = download_from(page, "Enregistrer le projet complet")
     result = json.loads(saved.path().read_text(encoding="utf-8"))
-    assert any("Résidus de validation" in layer["name"] for layer in result["layers"])
+    assert {layer["representationType"] for layer in result["layers"] if "Résidus de validation" in layer["name"]} == {
+        "choropleth", "proportionalSymbols",
+    }
+    assert any(layer["name"] == "Recette CAH · Classes" and layer["representationType"] == "categoricalChoropleth"
+               for layer in result["layers"])
     assert any("Couche future · Prédiction" in layer["name"] for layer in result["layers"])
     print("Held-out regression, residual map, prediction and exports OK", flush=True)
     print("Page errors", errors, "HTTP errors", failures, "External requests", external)

@@ -4,15 +4,33 @@ import { fitExtent } from "../store/MapStore";
 import { layersDescriptionStore } from "../store/LayersDescriptionStore";
 import Chart from "./Chart";
 import { csv, download } from "./exports";
-import { makeMap } from "./integration";
-import { predict, type RegressionValidation } from "./regression-validation";
+import { makeMap, type ResidualRepresentation } from "./integration";
+import { centeredR2, predict, type RegressionValidation } from "./regression-validation";
 import { ensureIds, ID, type AnalysisRecord } from "./store";
 import Table from "./Table";
+
+export function ResidualRepresentationSelect(props: {
+  t: (fr: string, en: string) => string;
+  value: ResidualRepresentation;
+  onChange: (value: ResidualRepresentation) => void;
+}) {
+  return (
+    <label>
+      {props.t("Représentation des résidus", "Residual representation")}
+      <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value as ResidualRepresentation)}>
+        <option value="choropleth">{props.t("Aplats de couleurs", "Color fills")}</option>
+        <option value="proportionalSymbols">{props.t("Symboles proportionnels", "Proportional symbols")}</option>
+      </select>
+    </label>
+  );
+}
 
 export function RegressionValidationResults(props: {
   a: AnalysisRecord;
   t: (fr: string, en: string) => string;
   onMap: () => void;
+  representation: ResidualRepresentation;
+  onRepresentation: (value: ResidualRepresentation) => void;
 }) {
   const t = props.t;
   const fit = () => props.a.result;
@@ -42,7 +60,7 @@ export function RegressionValidationResults(props: {
       makeMap(
         { ...props.a, result: { ...fit(), indices: points.map((point) => point.row) } },
         "residual", `${props.a.name} · ${t("Résidus de validation", "Validation residuals")}`, "REG_validation",
-        points.map((point) => point.residual),
+        points.map((point) => point.residual), props.representation,
       );
       setError("");
       props.onMap();
@@ -107,10 +125,10 @@ export function RegressionValidationResults(props: {
               )}</p>
               <Table
                 title={t("Scores de régression", "Regression metrics")}
-                headers={[t("Échantillon", "Sample"), "n", "MAE", "RMSE", t("Biais", "Bias")]}
+                headers={[t("Échantillon", "Sample"), "n", "R²", "MAE", "RMSE", t("Biais", "Bias")]}
                 rows={() => [
-                  [t("Entraînement", "Training"), fit().n, fit().mae, fit().rmse, fit().bias],
-                  [t("Validation", "Validation"), validated().points.length, validated().mae, validated().rmse, validated().bias],
+                  [t("Entraînement", "Training"), fit().n, centeredR2(fit().observed, fit().rmse ** 2), fit().mae, fit().rmse, fit().bias],
+                  [t("Validation", "Validation"), validated().points.length, validated().r2 ?? centeredR2(validated().points.map((point) => point.observed), validated().rmse ** 2), validated().mae, validated().rmse, validated().bias],
                 ]}
               />
               <p>{validated().reserved - validated().points.length} {t("ligne(s) de validation incomplète(s) écartée(s).", "incomplete validation row(s) excluded.")}</p>
@@ -140,6 +158,7 @@ export function RegressionValidationResults(props: {
                 ]),
                 "text/csv;charset=utf-8",
               )}>{t("Exporter la validation (CSV)", "Export validation (CSV)")}</button>
+              <ResidualRepresentationSelect t={t} value={props.representation} onChange={props.onRepresentation} />
               <button onClick={mapResiduals}>{t("Cartographier les résidus de validation", "Map validation residuals")}</button>
             </section>
           );

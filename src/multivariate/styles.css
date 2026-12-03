@@ -333,3 +333,9 @@
   margin-inline-end: 0.5rem;
   margin-block-end: 0.5rem;
 }
+
+.mv-panel,
+.mv-panel svg text,
+.multivariate-exploration {
+  font-family: var(--bulma-family-primary, system-ui), sans-serif;
+}

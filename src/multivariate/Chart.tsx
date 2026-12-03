@@ -18,7 +18,7 @@ export default function Chart(props: {
       height: 400,
       marginLeft: 70,
       marginRight: 35,
-      style: { background: "white", color: "#263238", fontSize: "12px" },
+      style: { background: "white", color: "#263238", fontSize: "12px", fontFamily: "var(--bulma-family-primary, system-ui)" },
       ...opts,
     });
     host.replaceChildren(plot);
