@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>Magrit portable — test interne</title><script src="magrit://app/__portable_geoimport.js"></script><script>
+window.__portableTest=(async()=>{
+ const call=(method,args)=>new Promise((resolve,reject)=>{
+  const worker=new Worker('__WORKER_URL__',{type:'module'});
+  const timer=setTimeout(()=>{worker.terminate();reject(Error('Worker timeout'));},15000);
+  worker.onmessage=e=>{clearTimeout(timer);worker.terminate();e.data.error?reject(Error(e.data.error)):resolve(e.data.result);};
+  worker.onerror=e=>{clearTimeout(timer);worker.terminate();reject(Error(e.message));};worker.postMessage({id:1,method,args});
+ });
+ const rows=Array.from({length:18},(_,i)=>({x:i,z:Math.sin(i*.7),y:2+3*i+.5*Math.sin(i*.7)+.1*Math.cos(i*1.3)}));
+ const regression=await call('regression',[rows,'y',['x','z'],true,'exclude']);
+ if(regression.n!==18 || regression.r2<.99)throw Error('Regression mismatch');
+ const pca=await call('pca',[rows,['x','z','y'],true,'exclude']);
+ if(pca.n!==18 || pca.eigenvalues.length!==3)throw Error('PCA mismatch');
+ const direct=await call('cluster',[rows,['x','z','y'],true,'exclude','euclidean','ward',3]);
+ const scores=pca.scores.map(r=>Object.fromEntries(r.map((v,i)=>['CP'+i,v])));
+ const onPca=await call('cluster',[scores,['CP0','CP1','CP2'],false,'error','euclidean','ward',3]);
+ if(JSON.stringify(direct.labels)!==JSON.stringify(onPca.labels))throw Error('Ward/PCA equivalence mismatch');
+ const response=await fetch('__WASM_URL__');if(!response.ok)throw Error('WASM fetch failed');
+ const wasm=await WebAssembly.compile(await response.arrayBuffer());
+ await geoimport.init({paths:{wasm:'__WASM_URL__',data:'__GDAL_DATA__',js:'__GDAL_JS__'},useWorker:true});
+ const input=new File([JSON.stringify({type:'FeatureCollection',features:[{type:'Feature',properties:{name:'portable'},geometry:{type:'Point',coordinates:[2,48]}}]})],'portable.geojson',{type:'application/geo+json'});
+ const converted=await geoimport.toGeoJSON(input);
+ if(converted.features.length!==1||converted.features[0].properties.name!=='portable')throw Error('GDAL import mismatch');
+ return {secureContext:isSecureContext,crossOriginIsolated,regression:{n:regression.n,r2:regression.r2},pcaComponents:pca.eigenvalues.length,directClasses:direct.k,pcaWardEquivalent:true,wasmCompiled:wasm instanceof WebAssembly.Module,gdalInitialized:true,geojsonImported:converted.features.length};
+})();
+</script>

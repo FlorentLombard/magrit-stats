@@ -1,0 +1,52 @@
+{
+  "platform": "linux",
+  "electron": "45.6.0",
+  "profile": "/workspace/scratch/a4df9f26baad/portable-build/linux-runtime/Donnees_utilisateur",
+  "transport": [
+    {
+      "name": "/index.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 1602
+    },
+    {
+      "name": "/stats-demo.mjson",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 554402
+    },
+    {
+      "name": "/dataset/stats_demo.geojson",
+      "status": 200,
+      "contentType": "application/geo+json",
+      "bytes": 47984
+    },
+    {
+      "name": "/assets/cart-T8JW4bfp.wasm",
+      "status": 200,
+      "contentType": "application/wasm",
+      "bytes": 686960
+    },
+    {
+      "name": "/assets/worker-DEUlJOLk.js",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "bytes": 305661
+    }
+  ],
+  "missingStatus": 404,
+  "renderer": {
+    "secureContext": true,
+    "crossOriginIsolated": true,
+    "regression": {
+      "n": 18,
+      "r2": 0.9999788437125795
+    },
+    "pcaComponents": 3,
+    "directClasses": 3,
+    "pcaWardEquivalent": true,
+    "wasmCompiled": true,
+    "gdalInitialized": true,
+    "geojsonImported": 1
+  }
+}

@@ -1,0 +1,12 @@
+# Guide pédagogique
+
+1. Commencer par une CAH sur quatre variables. Faire prédire les rapprochements à partir de deux individus, puis discuter la distance, le rôle des unités et l'effet du centrage-réduction.
+2. Comparer Ward, liaison simple et liaison complète. Le dendrogramme exprime une hiérarchie, pas une preuve d'existence de classes naturelles. Explorer plusieurs k avec effectifs, profils et silhouettes, puis localiser les classes.
+3. Introduire l'ACP : rechercher des combinaisons orthogonales maximisant successivement la variance. Opposer l'analyse centrée, sensible aux unités, à la centrée-réduite. La part d'inertie est une variance expliquée, pas une précision prédictive.
+4. Lire ensemble cercle, projections et cartes des composantes. Une variable proche du cercle est bien représentée sur le plan ; deux flèches proches peuvent traduire une corrélation seulement si elles sont bien représentées. Contribution et cos² répondent à deux questions différentes : construction de l'axe et représentation d'un élément.
+5. Inverser mentalement le signe d'un axe : les structures statistiques ne changent pas. Une carte de scores est une carte de position relative dans un espace statistique, pas une probabilité ni une causalité.
+6. Réaliser une CAH sur les deux premières composantes, puis sur un seuil de 80 %, et sur toutes les composantes non nulles. Dans le dernier cas, sans nouvelle réduction, Ward doit retrouver la classification directe du même jeu prétraité, hors ex æquo et erreurs numériques. Comparer avec l'ARI et revenir aux profils des variables initiales.
+7. Introduire la régression : un coefficient mesure l'association conditionnelle à X maintenus constants, sous le modèle retenu. R² décrit l'ajustement, R² ajusté pénalise le nombre de paramètres. Un bon ajustement n'assure pas une bonne généralisation.
+8. Cartographier les résidus. Une structure régionale persistante peut suggérer une variable absente, une non-linéarité, une spécification inadéquate ou une dépendance spatiale. L'application n'effectue pas de test de Moran ni de régression spatiale. Les p-values classiques peuvent être inadaptées si les erreurs sont spatialement autocorrélées.
+
+Le jeu de démonstration comporte 22 régions NUTS 2 de France métropolitaine (géométrie européenne 2016, correspondant largement aux anciennes régions), avec indicateurs de millésimes différents, fournis dans Magrit. Il sert à apprendre une démarche ; il ne constitue pas un modèle causal validé ni une analyse des 13 régions actuelles.

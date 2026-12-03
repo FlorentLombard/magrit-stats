@@ -1,0 +1,538 @@
+From f25455bd9e4db59d412619bf124da7ac02bbc1d5 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Mon, 30 Nov 2026 23:59:15 +0100
+Subject: [PATCH 2/3] Integrate multivariate workspace, linked selections,
+ plots and native maps
+
+---
+ src/AppPage.tsx                       |   2 +
+ src/components/LeftMenu/LeftMenu.tsx  |  14 +++-
+ src/components/Modals/TableWindow.tsx |  13 +++-
+ src/directives/bind-data.ts           |  11 ++-
+ src/global.d.ts                       |   2 +
+ src/multivariate/.eslintrc            |   1 +
+ src/multivariate/Chart.tsx            |  12 ++++
+ src/multivariate/Panel.tsx            |  90 +++++++++++++++++++++++
+ src/multivariate/Results.tsx          | 100 ++++++++++++++++++++++++++
+ src/multivariate/Table.tsx            |   5 ++
+ src/multivariate/exports.ts           |   8 +++
+ src/multivariate/integration.ts       |  37 ++++++++++
+ src/multivariate/store.ts             |  15 ++++
+ src/multivariate/styles.css           |   1 +
+ vite.config.ts                        |   7 +-
+ 15 files changed, 312 insertions(+), 6 deletions(-)
+ create mode 100644 src/multivariate/.eslintrc
+ create mode 100644 src/multivariate/Chart.tsx
+ create mode 100644 src/multivariate/Panel.tsx
+ create mode 100644 src/multivariate/Results.tsx
+ create mode 100644 src/multivariate/Table.tsx
+ create mode 100644 src/multivariate/exports.ts
+ create mode 100644 src/multivariate/integration.ts
+ create mode 100644 src/multivariate/store.ts
+ create mode 100644 src/multivariate/styles.css
+
+diff --git a/src/AppPage.tsx b/src/AppPage.tsx
+index fc092ce6..e84145ec 100644
+--- a/src/AppPage.tsx
++++ b/src/AppPage.tsx
+@@ -36,6 +36,7 @@ import DefaultModal from './components/Modals/ModalWindow.tsx';
+ import LeftMenu from './components/LeftMenu/LeftMenu.tsx';
+ import LoadingOverlay from './components/LoadingOverlay.tsx';
+ import MapZone from './components/MapZone.tsx';
++import MultivariatePanel from './multivariate/Panel.tsx';
+ import NiceAlert from './components/Modals/NiceAlert.tsx';
+ import TableWindow from './components/Modals/TableWindow.tsx';
+ import ClassificationPanel from './components/Modals/ClassificationPanel.tsx';
+@@ -565,6 +566,7 @@ const AppPage: () => JSX.Element = () => {
+     <main>
+       <LeftMenu />
+       <MapZone />
++      <MultivariatePanel />
+       <Show when={globalStore.isLoading }>
+         <LoadingOverlay />
+       </Show>
+diff --git a/src/components/LeftMenu/LeftMenu.tsx b/src/components/LeftMenu/LeftMenu.tsx
+index 2de3baad..9effc792 100644
+--- a/src/components/LeftMenu/LeftMenu.tsx
++++ b/src/components/LeftMenu/LeftMenu.tsx
+@@ -21,6 +21,7 @@ import ImportSection from './ImportSection.tsx';
+ import LayoutFeatures from './LayoutFeatures.tsx';
+ import ProjectionSection from './ProjectionSection.tsx';
+ import ChevronIcon from '../Icons/ChevronIcon.tsx';
++import { StatsMenu } from '../../multivariate/Panel.tsx';
+ 
+ // Styles
+ import '../../styles/LeftMenu.css';
+@@ -32,7 +33,7 @@ export function openLayerManager() {
+ }
+ 
+ export default function LeftMenu(): JSX.Element {
+-  const { LL } = useI18nContext();
++  const { LL, locale } = useI18nContext();
+ 
+   const expandOrHide = (sectionNumber: number) => {
+     if (expandedSection() !== sectionNumber) {
+@@ -116,6 +117,17 @@ export default function LeftMenu(): JSX.Element {
+       </div>
+     </Collapse>
+ 
++    <div class="left-menu__title" onClick={() => expandOrHide(7)}>
++      <div class="left-menu__title-inner">
++        <span>∑</span>
++        <span>{locale() === 'en' ? 'Multivariate statistical analysis' : 'Analyse statistique multivariée'}</span>
++      </div>
++      <button class={`chevron-button ${expandedSection() === 7 ? 'is-active' : ''}`}>
++        <ChevronIcon/>
++      </button>
++    </div>
++    <Collapse value={expandedSection() === 7}><StatsMenu/></Collapse>
++
+     <div class="left-menu__title" onClick={() => expandOrHide(5)}>
+       <div class="left-menu__title-inner">
+         <RiDocumentPagesLine/>
+diff --git a/src/components/Modals/TableWindow.tsx b/src/components/Modals/TableWindow.tsx
+index 1b06321e..ab6e0f50 100644
+--- a/src/components/Modals/TableWindow.tsx
++++ b/src/components/Modals/TableWindow.tsx
+@@ -2,6 +2,7 @@
+ import {
+   Accessor,
+   createMemo,
++  createEffect,
+   createSignal,
+   For,
+   JSX, onCleanup,
+@@ -26,6 +27,8 @@ import type { LocalizedString } from 'typesafe-i18n';
+ import toast from 'solid-toast';
+ import alasql from '../../helpers/alasql';
+ 
++import { ID as statsId, selection as statsSelection, selectKeys as statsSelect } from '../../multivariate/store';
++
+ // Helpers
+ import { useI18nContext } from '../../i18n/i18n-solid';
+ import type { TranslationFunctions } from '../../i18n/i18n-types';
+@@ -556,7 +559,8 @@ export default function TableWindow(): JSX.Element {
+   const { name: dsName } = dsDescription;
+ 
+   // Ref to the ag-grid table
+-  let agGridRef: AgGridSolidRef;
++  let agGridRef!: AgGridSolidRef;
++  createEffect(() => { statsSelection(); agGridRef?.api?.redrawRows(); });
+   // And a ref to its parent element
+   let parentGridRef: HTMLDivElement;
+   // Ref to the parent node of the modal
+@@ -812,6 +816,13 @@ export default function TableWindow(): JSX.Element {
+             <AgGridSolid
+               ref={ agGridRef! }
+               rowData={ rowData() }
++              onRowClicked={(e) => {
++                if (e.data?.[statsId]) {
++                  statsSelect([e.data[statsId]], !!(e.event as MouseEvent)?.ctrlKey);
++                }
++              }}
++              getRowStyle={(e) => (statsSelection().includes(e.data?.[statsId])
++                ? { background: '#ffdd57' } : undefined)}
+               columnDefs={ addMaxWidthAttr(columnDefs()) }
+               defaultColDef={ defaultColDef }
+               onCellValueChanged={ () => { setDataEdited(true); } }
+diff --git a/src/directives/bind-data.ts b/src/directives/bind-data.ts
+index fc99a199..9aa064fd 100644
+--- a/src/directives/bind-data.ts
++++ b/src/directives/bind-data.ts
+@@ -1,8 +1,17 @@
+-import { type Accessor } from 'solid-js';
++import { createEffect, onCleanup, type Accessor } from 'solid-js';
+ import { unwrap } from 'solid-js/store';
+ import type { Feature } from 'geojson';
+ import type { ID3Element } from '../global';
++import { ID, selection, selectFromFeature } from '../multivariate/store';
+ 
+ export default function bindData(el: SVGElement & ID3Element, data: Accessor<Feature>) {
++  const click = (event: MouseEvent) => selectFromFeature(data()?.properties?.[ID], event);
++  el.addEventListener('click', click);
++  createEffect(() => {
++    const key = data()?.properties?.[ID];
++    if (key) el.setAttribute('data-stats-id', key);
++    el.classList.toggle('mv-selected', !!key && selection().includes(key));
++  });
++  onCleanup(() => el.removeEventListener('click', click));
+   el.__data__ = unwrap(data()); // eslint-disable-line no-param-reassign, no-underscore-dangle
+ }
+diff --git a/src/global.d.ts b/src/global.d.ts
+index 7fa2351b..12d167cf 100644
+--- a/src/global.d.ts
++++ b/src/global.d.ts
+@@ -26,6 +26,8 @@ type VectorType = 'point' | 'linestring' | 'polygon';
+ // The description of a layer
+ // (it contains all the necessary elements to display the layer and its legend if any)
+ type LayerDescription = {
++  multivariate?: import('./multivariate/store').AnalysisRecord[],
++  statsAnalysisId?: string,
+   // The internal unique identifier of the layer
+   id: string,
+   // The name of the layer (as displayed in the UI, can be changed by the user)
+diff --git a/src/multivariate/.eslintrc b/src/multivariate/.eslintrc
+new file mode 100644
+index 00000000..4e7e3652
+--- /dev/null
++++ b/src/multivariate/.eslintrc
+@@ -0,0 +1 @@
++{"root":true,"parser":"@typescript-eslint/parser","plugins":["solid"],"extends":["plugin:solid/typescript"],"parserOptions":{"project":"./tsconfig.json"},"rules":{"solid/reactivity":"warn"}}
+diff --git a/src/multivariate/Chart.tsx b/src/multivariate/Chart.tsx
+new file mode 100644
+index 00000000..a7f366dc
+--- /dev/null
++++ b/src/multivariate/Chart.tsx
+@@ -0,0 +1,12 @@
++import { createEffect,onCleanup,For } from 'solid-js';
++import * as Plot from '@observablehq/plot';
++import { selection, selectKeys } from './store';
++import { exportSvg } from './exports';
++export default function Chart(props:{title:string;options:()=>any;points?:()=>{x:number,y:number,key:string,label:string,color?:string}[];onSelect?:(keys:string[])=>void}){
++ let host!:HTMLDivElement;let plot:any;
++ createEffect(()=>{const opts=props.options();plot=Plot.plot({width:760,height:400,marginLeft:70,marginRight:35,style:{background:'white',color:'#263238',fontSize:'12px'},...opts});host.replaceChildren(plot);});
++ // Selection is drawn over the plot through its public scale API. Ctrl/Shift adds.
++ createEffect(()=>{const keys=selection();const points=props.points?.()||[];if(!plot?.scale)return;plot.querySelector('[data-selection-overlay]')?.remove();const sx=plot.scale('x'),sy=plot.scale('y');if(!sx?.apply||!sy?.apply)return;const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('data-selection-overlay','');g.setAttribute('pointer-events','none');for(const p of points)if(keys.includes(p.key)){const c=document.createElementNS(g.namespaceURI,'circle');c.setAttribute('cx',String(sx.apply(p.x)));c.setAttribute('cy',String(sy.apply(p.y)));c.setAttribute('r','7');c.setAttribute('fill','none');c.setAttribute('stroke','#e4a300');c.setAttribute('stroke-width','3');g.appendChild(c);}(plot.tagName.toLowerCase()==='svg'?plot:plot.querySelector('svg[viewBox]')).appendChild(g);});
++ const click=(e:MouseEvent)=>{const pts=props.points?.();if(!pts?.length||!plot?.scale)return;const svg=plot.tagName.toLowerCase()==='svg'?plot:plot.querySelector('svg[viewBox]'),rect=svg.getBoundingClientRect(),x=(e.clientX-rect.left)*760/rect.width,y=(e.clientY-rect.top)*400/rect.height,sx=plot.scale('x'),sy=plot.scale('y');if(!sx?.apply||!sy?.apply)return;let best:any,d=144;pts.forEach(p=>{const q=(sx.apply(p.x)-x)**2+(sy.apply(p.y)-y)**2;if(q<d){best=p;d=q;}});if(best){selectKeys([best.key],e.ctrlKey||e.shiftKey||e.metaKey);props.onSelect?.([best.key]);}};
++ return <section class="mv-chart"><div class="mv-chart-title"><h4>{props.title}</h4><span><button onClick={()=>exportSvg(plot.tagName.toLowerCase()==='svg'?plot:plot.querySelector('svg[viewBox]'),props.title)}>SVG</button><button onClick={()=>exportSvg(plot.tagName.toLowerCase()==='svg'?plot:plot.querySelector('svg[viewBox]'),props.title,true)}>PNG ×3</button></span></div><div ref={host} onClick={click}/></section>;
++}
+diff --git a/src/multivariate/Panel.tsx b/src/multivariate/Panel.tsx
+new file mode 100644
+index 00000000..7adba126
+--- /dev/null
++++ b/src/multivariate/Panel.tsx
+@@ -0,0 +1,90 @@
++import {For,Show,createMemo,createSignal,createEffect} from 'solid-js';
++import {Portal} from 'solid-js/web';
++import {unwrap,produce} from 'solid-js/store';
++import {useI18nContext} from '../i18n/i18n-solid';
++import {layersDescriptionStore,setLayersDescriptionStore} from '../store/LayersDescriptionStore';
++import {setTableWindowStore} from '../store/TableWindowStore';
++import {globalStore,setGlobalStore} from '../store/GlobalStore';
++import {fitExtent,mapStore,setMapStoreBase} from '../store/MapStore';
++import {applicationSettingsStore} from '../store/ApplicationSettingsStore';
++import {generateIdLayer} from '../helpers/layers';
++import {compute} from './client';
++import {cutTree,profiles,adjustedRand} from './engine';
++import {AnalysisRecord,ID,COLORS,panelOpen,setPanelOpen,activeId,setActiveId,analyses,ensureIds,saveAnalysis,removeAnalysis,selection,setSelection} from './store';
++import {outputColumns,addColumns,makeMap,syncClassMaps} from './integration';
++import {exportData,report,download} from './exports';
++import {RegressionResults,PcaResults,ClusterResults} from './Results';
++import Table,{fmt} from './Table';
++import './styles.css';
++export function StatsMenu(){const {locale}=useI18nContext();return <div class="left-menu__section-container mv-menu"><p>{locale()==='en'?'Multiple regression, PCA and hierarchical clustering.':'Régression multiple, ACP et classification hiérarchique.'}</p><button class="button is-success" onClick={()=>setPanelOpen(true)}>{locale()==='en'?'Open statistical analyses':'Ouvrir les analyses statistiques'}</button><p class="mv-muted">{locale()==='en'?'Derived version · computations on your device':'Version dérivée · calculs sur votre appareil'}</p></div>;}
++export default function Panel(){
++ const {locale}=useI18nContext();const t=(fr:string,en:string)=>locale()==='en'?en:fr;
++ const [layerId,setLayerId]=createSignal(''),[method,setMethod]=createSignal('cluster'),[variables,setVariables]=createSignal<string[]>([]),[dependent,setDependent]=createSignal(''),[identifier,setIdentifier]=createSignal(''),[missing,setMissing]=createSignal('exclude'),[scale,setScale]=createSignal(true),[intercept,setIntercept]=createSignal(true),[distance,setDistance]=createSignal('euclidean'),[linkage,setLinkage]=createSignal('ward'),[k,setK]=createSignal(4),[name,setName]=createSignal(''),[prefix,setPrefix]=createSignal('Analyse1'),[sourcePca,setSourcePca]=createSignal(''),[components,setComponents]=createSignal<number[]>([0,1]),[threshold,setThreshold]=createSignal(80),[busy,setBusy]=createSignal(false),[error,setError]=createSignal(''),[message,setMessage]=createSignal(''),[output,setOutput]=createSignal(''),[compareId,setCompareId]=createSignal(''),[compact,setCompact]=createSignal(false);
++ let root!:HTMLDivElement;let controller:AbortController|undefined;
++ const layers=()=>layersDescriptionStore.layers.filter(l=>l.fields?.length&&l.data?.features?.length&&l.type!=='raster');
++ const layer=()=>layersDescriptionStore.layers.find(l=>l.id===layerId());
++ const fields=()=>layer()?.fields.filter(f=>f.dataType==='number'&&f.name!==ID)||[];
++ const current=createMemo(()=>analyses().find(a=>a.id===activeId()));
++ const pcas=()=>analyses().filter(a=>a.kind==='pca');
++ const pca=()=>pcas().find(a=>a.id===sourcePca());
++ createEffect(()=>{if(!layerId()&&layers().length)setLayerId(layers()[0].id);});
++ const changeLayer=(id:string)=>{setLayerId(id);setVariables([]);setDependent('');setIdentifier('');};
++ const update=(a:AnalysisRecord,patch:Partial<AnalysisRecord>)=>saveAnalysis({...JSON.parse(JSON.stringify(unwrap(a))),...patch});
++ const recut=(count:number)=>{const a=current();if(!a)return;try{const cut=cutTree(a.result.tree,count);const next={...JSON.parse(JSON.stringify(unwrap(a))),result:{...JSON.parse(JSON.stringify(unwrap(a.result))),...cut,profiles:profiles(a.result.data,cut.labels)},classNames:Array.from({length:count},(_,i)=>a.classNames[i]||`${t('Classe','Cluster')} ${i+1}`)};saveAnalysis(next);syncClassMaps(next);setMessage(t('Coupure et cartes associées actualisées. Les anciennes coupes restent disponibles si vous dupliquez l’analyse avant modification.','Cut and associated maps updated. Duplicate the analysis first to retain the previous cut.'));}catch(e){setError(String(e));}};
++ const run=async()=>{setBusy(true);setError('');setMessage('');controller=new AbortController();try{
++  const source=method()==='cluster-pca'?pca():null;if(method()==='cluster-pca'&&!source)throw Error(t('Sélectionnez une ACP.','Select a PCA.'));
++  const lid=source?.layerId||layerId();if(!lid)throw Error(t('Importez une couche géographique.','Import a geographic layer.'));ensureIds(lid);
++  const l=layersDescriptionStore.layers.find(l=>l.id===lid)!;const rows=JSON.parse(JSON.stringify(unwrap(l.data.features.map(f=>f.properties))));
++  const allKeys=rows.map((r:any)=>String(r[ID])),labels=rows.map((r:any,i:number)=>String(r[identifier()]??r.NOM??r.NAME_LATN??r.DEP??i+1));
++  let result:any;let args:any[];let vars=variables();
++  if(method()==='regression'){args=[rows,dependent(),vars,intercept(),missing()];result=await compute('regression',args,controller.signal);}
++  else if(method()==='pca'){args=[rows,vars,scale(),missing()];result=await compute('pca',args,controller.signal);}
++  else if(source){
++   const src=source.result;const selected=components().filter(i=>i<src.eigenvalues.length);if(!selected.length)throw Error(t('Sélectionnez des composantes.','Select components.'));
++   if(selected.some(c=>src.eigenvalues[c]<1e-12*src.eigenvalues[0]))throw Error(t('Une composante sélectionnée a une variance nulle.','A selected component has zero variance.'));
++   const scored=src.scores.map((v:number[])=>Object.fromEntries(selected.map(c=>[`CP${c+1}`,v[c]])));
++   result=await compute('cluster',[scored,selected.map(c=>`CP${c+1}`),scale(), 'error',distance(),linkage(),k()],controller.signal);
++   const indexByKey=new Map(allKeys.map((key:string,i:number)=>[key,i]));
++   const sourceKeys=src.indices.map((row:number)=>source.keys[row]);if(sourceKeys.some((key:string)=>!indexByKey.has(key)))throw Error(t('La couche a changé : certains individus de l’ACP sont absents.','Layer changed: some PCA observations are absent.'));
++   result={...result,variables:src.variables,data:src.data,indices:sourceKeys.map((key:string)=>indexByKey.get(key)),excluded:allKeys.map((_:string,i:number)=>i).filter((i:number)=>!sourceKeys.includes(allKeys[i])),imputed:src.imputed,profiles:profiles(src.data,result.labels),projection:src.scores,selectedComponents:selected};vars=src.variables;
++  }else result=await compute('cluster',[rows,vars,scale(),missing(),distance(),linkage(),k()],controller.signal);
++  const id=crypto.randomUUID(),kind=result.kind as AnalysisRecord['kind'];const usedName=name().trim()||`${method().toUpperCase()} ${analyses().length+1}`;
++  const a:AnalysisRecord={id,name:usedName,created:new Date().toISOString(),kind,layerId:lid,keys:allKeys,labels,parameters:{method:method(),variables:vars,y:dependent(),scale:scale(),intercept:intercept(),missing:missing(),distance:distance(),linkage:linkage(),components:components(),sourcePca:source?.id},result,colors:[...COLORS],classNames:Array.from({length:result.k||0},(_,i)=>`${t('Classe','Cluster')} ${i+1}`),fields:[],sourcePca:source?.id};
++  saveAnalysis(a);setPrefix(`${kind==='pca'?'ACP':kind==='cluster'?'CAH':'REG'}${analyses().length}`);setOutput(Object.keys(outputColumns(a))[0]);setSelection([]);setMessage(t('Analyse conservée dans le projet.','Analysis retained in the project.'));
++ }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
++ const map=()=>{const a=current();if(!a)return;try{makeMap(a,output()||Object.keys(outputColumns(a))[0],`${a.name} · ${output()||Object.keys(outputColumns(a))[0]}`,prefix());setCompact(true);setMessage(t('Carte créée : ses couleurs, sa légende et sa mise en page sont modifiables dans les outils natifs de Magrit.','Map created: edit colors, legend and layout using Magrit’s native tools.'));}catch(e){setError(String(e));}};
++ const add=()=>{try{if(current()){addColumns(current()!,prefix());setMessage(t('Colonnes ajoutées à la table attributaire.','Columns added to the attribute table.'));}}catch(e){setError(String(e));}};
++ const enrichPca=(a:AnalysisRecord)=>{const l=layersDescriptionStore.layers.find(l=>l.id===a.layerId);const colorValues=Object.fromEntries((l?.fields||[]).filter(f=>f.name!==ID).map(f=>[f.name,l?.data.features.map(v=>v.properties?.[f.name])]));const classifications=analyses().filter(c=>c.kind==='cluster'&&c.layerId===a.layerId).map(c=>({id:c.id,name:c.name,colors:c.colors,labels:Object.fromEntries(c.result.indices.map((row:number,i:number)=>[c.keys[row],c.result.labels[i]]))}));return {...a,parameters:{...a.parameters,colorValues,classifications}};};
++ const launchPcaCluster=(a:AnalysisRecord)=>{setMethod('cluster-pca');setSourcePca(a.id);setScale(false);setComponents(Array.from({length:Math.min(2,a.result.rank)},(_,i)=>i));setName(`${a.name} · CAH`);root.querySelector('.mv-form')?.scrollIntoView();};
++ const comparison=()=>{const a=current(),b=analyses().find(a=>a.id===compareId());if(!a||!b||a.kind!=='cluster'||b.kind!=='cluster')return null;const bm=new Map(b.result.indices.map((row:number,i:number)=>[b.keys[row],b.result.labels[i]]));const common=a.result.indices.map((row:number,i:number)=>({key:a.keys[row],label:a.result.labels[i]})).filter((v:any)=>bm.has(v.key));if(common.length<2)return null;return adjustedRand(common.map((v:any)=>v.label),common.map((v:any)=>bm.get(v.key)) as number[]);};
++ const alignColors=()=>{const a=current(),b=analyses().find(v=>v.id===compareId()),c=comparison();if(!a||!b||!c)return;const used=new Set<number>(),colors=[...b.colors];c.columns.forEach((value,j)=>{const ordered=c.rows.map((v,i)=>({i,count:c.counts[i][j],value:Number(v)})).sort((x,y)=>y.count-x.count);const best=ordered.find(v=>!used.has(v.i));if(best){used.add(best.i);colors[Number(value)-1]=a.colors[best.value-1];}});const next={...JSON.parse(JSON.stringify(unwrap(b))),colors};saveAnalysis(next);syncClassMaps(next);setActiveId(a.id);setMessage(t('Couleurs rapprochées par correspondance gloutonne des effectifs communs.','Colors matched greedily using common membership counts.'));};
++ const exportProject=()=>{const project={version:globalStore.version,applicationSettings:unwrap(applicationSettingsStore),layers:unwrap(layersDescriptionStore.layers),layoutFeaturesAndLegends:unwrap(layersDescriptionStore.layoutFeaturesAndLegends),tables:unwrap(layersDescriptionStore.tables),map:unwrap(mapStore)};download('magrit-analyse-multivariee.magrit',JSON.stringify(project),'application/json');};
++ const loadDemo=async()=>{setBusy(true);setError('');try{const response=await fetch('./dataset/stats_demo.geojson');if(!response.ok)throw Error('Demo unavailable');const data=await response.json();const id=generateIdLayer();setLayersDescriptionStore(produce((s:any)=>{s.layers.forEach((l:any)=>l.visible=false);s.layoutFeaturesAndLegends.forEach((l:any)=>l.visible=false);s.layers.push({id,name:'France métropolitaine · régions NUTS 2',data,type:'polygon',representationType:'default',fields:Object.keys(data.features[0].properties).map(name=>({name,dataType:typeof data.features[0].properties[name]==='number'?'number':'string',type:typeof data.features[0].properties[name]==='number'?'ratio':'identifier',hasMissingValues:data.features.some((f:any)=>f.properties[name]===null)})),visible:true,fillColor:'#d8e8e1',fillOpacity:1,strokeColor:'#444',strokeWidth:.5,strokeOpacity:1,dropShadow:null,shapeRendering:'auto'});}));setMapStoreBase('projection',{type:'d3',value:'geoMercator',name:'Mercator'});setGlobalStore('userHasAddedLayer',true);setTimeout(()=>fitExtent(id),100);changeLayer(id);setIdentifier('NAME_LATN');setVariables(['POP_65P_RT_2023','HIGH_EDU_2023','UNEMP_25P_2023','INC_PPS_2021']);setDependent('LIFE_EXP_2022');setName('France · CAH directe');setMessage(t('Données réelles Eurostat / GISCO reprises du jeu fourni par Magrit. Consulter SOURCES_DEMO.md.','Real Eurostat / GISCO data from Magrit’s bundled dataset. See SOURCES_DEMO.md.'));}catch(e){setError(String(e));}finally{setBusy(false);}};
++ return <Show when={panelOpen()}><Portal><div classList={{'mv-panel':true,'mv-compact':compact()}} ref={root} role="region" aria-label="Analyse statistique multivariée"><header class="mv-header"><div><strong>Magrit · {t('Analyse multivariée','Multivariate analysis')}</strong><small>{t('Version dérivée de Magrit / RIATE · GPL v3+','Derived from Magrit / RIATE · GPL v3+')}</small></div><div><button onClick={()=>setCompact(!compact())}>{compact()?t('Agrandir','Expand'):t('Voir la carte','View map')}</button><button onClick={()=>setPanelOpen(false)}>{t('Fermer','Close')}</button></div></header>
++ <div class="mv-body"><div class="mv-toolbar"><button onClick={loadDemo} disabled={busy()}>{t('Charger les données pédagogiques','Load teaching data')}</button><a href="./stats-demo.magrit" download="stats-demo.magrit">{t('Projet complet de démonstration','Complete demonstration project')}</a><button onClick={exportProject}>{t('Enregistrer le projet complet','Save complete project')}</button></div>
++ <details class="mv-help"><summary>{t('Aide : parcours pédagogique, conventions et limites','Help: learning path, conventions and limits')}</summary><p>{t('Commencez par une CAH directe, interprétez les profils puis les cartes. Étudiez ensuite l’ACP, cartographiez les scores et comparez la CAH directe à une CAH sur les composantes. Terminez par une régression et la carte des résidus.','Start with direct HAC, interpret profiles and maps. Then study PCA, map scores, and compare direct HAC with clustering on components. Finish with regression and a residual map.')}</p><p>{t('Centrer-réduire donne la même importance aux variables, quels que soient leurs unités. Une ACP seulement centrée privilégie les fortes variances. Ne pas réduire à nouveau les scores conserve la pondération de l’ACP. Toutes les composantes conservent les distances euclidiennes du jeu prétraité.','Scaling gives variables equal weight regardless of units. Centered-only PCA emphasizes high variances. Do not rescale scores to preserve PCA weighting. Retaining all components preserves Euclidean distances of the preprocessed data.')}</p><p>{t('Valeurs manquantes : exclusion complète, refus, ou médiane par variable (calculée uniquement sur les individus à Y observé pour la régression). Les Y manquants sont toujours exclus. L’imputation sous-estime l’incertitude et modifie distances et corrélations.','Missing data: complete-case exclusion, reject, or variable median (computed among observed-response rows for regression). Missing responses are always excluded. Imputation understates uncertainty and alters distances and correlations.')}</p><p>{t('CAH exacte : distance euclidienne ou Manhattan ; Ward.D2 uniquement euclidien. Calcul dans un Web Worker annulable. Maximum 1 500 individus ; complexité temporelle O(n³), mémoire O(n²). Les performances réellement mesurées figurent dans la documentation.','Exact HAC: Euclidean or Manhattan; Ward.D2 requires Euclidean. Runs in a cancellable Web Worker. Maximum 1,500 observations; O(n³) time, O(n²) memory. See documentation for measured performance.')}</p><p>{t('Sélection : cliquez sur un point, une ligne de tableau ou une branche. Ctrl / Maj ajoute des individus. Sur la carte, ouvrez ce panneau pour activer la sélection liée. Les identifiants internes sont persistants.','Selection: click a point, table row, or dendrogram branch. Ctrl / Shift adds observations. Keep this panel open to activate linked map selection. Internal identifiers persist.')}</p><p>Références : R stats::lm, prcomp, hclust ; cluster::silhouette ; Jolliffe & Cadima (2016), Ward (1963). <a href="https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html" target="_blank" rel="noreferrer">R documentation</a></p></details>
++ <section class="mv-form"><h3>{t('Nouvelle analyse','New analysis')}</h3><div class="mv-form-grid"><label>{t('Méthode','Method')}<select value={method()} onChange={e=>{setMethod(e.currentTarget.value);setScale(e.currentTarget.value!=='cluster-pca');}}><option value="cluster">{t('CAH directe — sans ACP','Direct HAC — no PCA')}</option><option value="pca">{t('Analyse en composantes principales','Principal component analysis')}</option><option value="cluster-pca">{t('CAH sur une ACP conservée','HAC on a saved PCA')}</option><option value="regression">{t('Régression linéaire multiple','Multiple linear regression')}</option></select></label>
++ <label>{t('Couche géographique','Geographic layer')}<select value={layerId()} onChange={e=>changeLayer(e.currentTarget.value)}><option value="">—</option><For each={layers()}>{l=><option value={l.id}>{l.name}</option>}</For></select></label>
++ <label>{t('Nom de l’analyse','Analysis name')}<input value={name()} onInput={e=>setName(e.currentTarget.value)} placeholder={t('Nom facultatif','Optional name')}/></label>
++ <label>{t('Identifiant affiché','Display identifier')}<select value={identifier()} onChange={e=>setIdentifier(e.currentTarget.value)}><option value="">{t('Numéro de ligne','Row number')}</option><For each={layer()?.fields.filter(f=>f.name!==ID)||[]}>{f=><option>{f.name}</option>}</For></select></label>
++ <Show when={method()==='regression'}><label>Y <select value={dependent()} onChange={e=>{setDependent(e.currentTarget.value);setVariables(variables().filter(v=>v!==e.currentTarget.value));}}><option value="">—</option><For each={fields()}>{f=><option>{f.name}</option>}</For></select></label><label class="mv-checkbox"><input type="checkbox" checked={intercept()} onChange={e=>setIntercept(e.currentTarget.checked)}/>{t('Avec constante','With intercept')}</label></Show>
++ <Show when={method()!=='cluster-pca'}><label>{t('Valeurs manquantes','Missing values')}<select value={missing()} onChange={e=>setMissing(e.currentTarget.value)}><option value="exclude">{t('Exclure les lignes incomplètes','Exclude incomplete rows')}</option><option value="error">{t('Refuser si valeur manquante','Reject missing values')}</option><option value="median">{t('Imputation par médiane (exploratoire)','Median imputation (exploratory)')}</option></select></label></Show>
++ <Show when={method()!=='regression'}><label class="mv-checkbox"><input type="checkbox" checked={scale()} onChange={e=>setScale(e.currentTarget.checked)}/>{method()==='cluster-pca'?t('Option avancée : réduire à nouveau les scores','Advanced: rescale scores'):t('Centrer et réduire les variables','Center and scale variables')}</label></Show>
++ <Show when={method().startsWith('cluster')}><label>{t('Distance','Distance')}<select value={distance()} onChange={e=>{setDistance(e.currentTarget.value);if(e.currentTarget.value==='manhattan'&&linkage()==='ward')setLinkage('average');}}><option value="euclidean">Euclidean</option><option value="manhattan">Manhattan</option></select></label><label>{t('Agrégation','Linkage')}<select value={linkage()} onChange={e=>setLinkage(e.currentTarget.value)}><option value="ward" disabled={distance()!=='euclidean'}>Ward.D2</option><option value="single">{t('Simple','Single')}</option><option value="complete">{t('Complète','Complete')}</option><option value="average">{t('Moyenne','Average')}</option></select></label><label>{t('Nombre de classes','Cluster count')}<input type="number" min="1" max="1500" value={k()} onInput={e=>setK(+e.currentTarget.value)}/></label></Show>
++ </div>
++ <Show when={method()!=='cluster-pca'}><fieldset><legend>{method()==='regression'?t('Variables explicatives X','Explanatory variables X'):t('Variables quantitatives','Quantitative variables')}</legend><div class="mv-variables"><For each={fields().filter(f=>method()!=='regression'||f.name!==dependent())}>{f=><label class="mv-checkbox"><input type="checkbox" checked={variables().includes(f.name)} onChange={e=>setVariables(e.currentTarget.checked?[...variables(),f.name]:variables().filter(v=>v!==f.name))}/>{f.name}</label>}</For></div></fieldset></Show>
++ <Show when={method()==='cluster-pca'}><label>ACP / PCA <select value={sourcePca()} onChange={e=>{setSourcePca(e.currentTarget.value);setComponents([0,1]);setScale(false);}}><option value="">—</option><For each={pcas()}>{a=><option value={a.id}>{a.name}</option>}</For></select></label><div class="mv-inline"><label>{t('Seuil d’inertie cumulée (%)','Cumulative variance threshold (%)')}<input type="number" min="1" max="100" value={threshold()} onInput={e=>setThreshold(+e.currentTarget.value)}/></label><button onClick={()=>{const r=pca()?.result;if(r){const j=r.cumulative.findIndex((v:number)=>v>=threshold()-1e-10);setComponents(Array.from({length:(j<0?r.rank:j+1)},(_,i)=>i));}}}>{t('Sélectionner selon le seuil','Select by threshold')}</button><button onClick={()=>setComponents(Array.from({length:pca()?.result.rank||0},(_,i)=>i))}>{t('Toutes les composantes non nulles','All nonzero components')}</button></div><div class="mv-variables"><For each={pca()?.result.eigenvalues||[]}>{(_:number,i)=><label class="mv-checkbox"><input type="checkbox" checked={components().includes(i())} onChange={e=>setComponents(e.currentTarget.checked?[...components(),i()].sort((a,b)=>a-b):components().filter(v=>v!==i()))}/>CP{i()+1} ({fmt(pca()?.result.explained[i()])} %)</label>}</For></div><Show when={scale()}><p class="mv-warning">{t('Réduire les scores donne le même poids aux composantes et change les distances. L’équivalence avec la CAH directe est perdue.','Rescaling scores gives all components equal weight and changes distances. Equivalence with direct HAC is lost.')}</p></Show></Show>
++ <Show when={method()==='regression'}><p class="mv-muted">{t('Les X sont normalisés en interne pour la stabilité de la SVD. Les coefficients sont restitués dans les unités brutes et standardisées ; cela ne change pas les prédictions.','X columns are internally normalized for SVD stability. Coefficients are returned in raw and standardized units; predictions are unchanged.')}</p></Show>
++ <Show when={(layer()?.data.features.length||0)>500&&method().startsWith('cluster')}><p class="mv-warning">{t('CAH : ce volume peut nécessiter un temps de calcul élevé. Le calcul exact reste annulable.','HAC: this volume may require substantial computation. The exact calculation can be cancelled.')}</p></Show>
++ <button class="button is-success" disabled={busy()} onClick={run}>{busy()?t('Calcul en cours…','Computing…'):t('Calculer et conserver l’analyse','Compute and retain analysis')}</button><Show when={busy()}><button onClick={()=>controller?.abort()}>{t('Annuler le calcul','Cancel computation')}</button></Show>
++ </section>
++ <Show when={error()}><p role="alert" class="mv-error">{error()}</p></Show><Show when={message()}><p role="status" class="mv-notice">{message()}</p></Show>
++ <section class="mv-history"><h3>{t('Analyses conservées','Saved analyses')} ({analyses().length})</h3><div class="mv-history-list"><For each={analyses()}>{a=><button classList={{active:activeId()===a.id}} onClick={()=>{setActiveId(a.id);setOutput(Object.keys(outputColumns(a))[0]);setCompact(false);}}>{a.name} · {a.result.n}</button>}</For></div></section>
++ <Show when={current()} keyed>{a=><section class="mv-results"><div class="mv-result-title"><h3>{a.name}</h3><button onClick={()=>{const copy=JSON.parse(JSON.stringify(unwrap(a)));copy.id=crypto.randomUUID();copy.name+=' · copie';copy.fields=[];saveAnalysis(copy);}}>{t('Dupliquer','Duplicate')}</button><button onClick={()=>removeAnalysis(a)}>{t('Retirer l’analyse','Remove analysis')}</button></div><label>{t('Renommer','Rename')}<input value={a.name} onChange={e=>update(a,{name:e.currentTarget.value})}/></label><p><strong>n = {a.result.n}</strong> · {t('exclus','excluded')} : {a.result.excluded.length} · {t('cellules imputées','imputed cells')} : {a.result.imputed.length} · {t('sélection','selection')} : {selection().length} <button onClick={()=>setSelection([])}>{t('Effacer la sélection','Clear selection')}</button></p>
++ <div class="mv-actions"><label>{t('Préfixe des nouvelles colonnes','New column prefix')}<input value={prefix()} onInput={e=>setPrefix(e.currentTarget.value)}/></label><button onClick={add}>{t('Ajouter les résultats à la table','Add results to table')}</button><button onClick={()=>{setTableWindowStore({show:true,editable:true,identifier:{type:'layer',id:a.layerId}});}}>{t('Table attributaire','Attribute table')}</button><button onClick={()=>exportData(a)}>CSV ({t('individus','observations')})</button><button onClick={()=>report(a,root)}>HTML ({t('rapport','report')})</button><label>{t('Résultat à cartographier','Result to map')}<select value={output()||Object.keys(outputColumns(a))[0]} onChange={e=>setOutput(e.currentTarget.value)}><For each={Object.keys(outputColumns(a))}>{key=><option>{key}</option>}</For></select></label><button class="button is-success" onClick={map}>{t('Créer la carte native','Create native map')}</button></div>
++ <Show when={a.result.excluded.length}><details><summary>{t('Individus exclus','Excluded observations')}</summary><p>{a.result.excluded.map((row:number)=>a.labels[row]).join(', ')}</p></details></Show>
++ <Show when={a.kind==='regression'}><RegressionResults a={a} t={t}/></Show><Show when={a.kind==='pca'}><PcaResults a={enrichPca(a)} t={t} onCluster={()=>launchPcaCluster(a)}/></Show><Show when={a.kind==='cluster'}><div class="mv-class-edit"><For each={a.classNames}>{(label,i)=><label><input type="color" value={a.colors[i()%a.colors.length]} onChange={e=>{const colors=[...a.colors];colors[i()]=e.currentTarget.value;const next={...JSON.parse(JSON.stringify(unwrap(a))),colors};saveAnalysis(next);syncClassMaps(next);}}/><input aria-label={`Classe ${i()+1}`} value={label} onChange={e=>{const names=[...a.classNames];names[i()]=e.currentTarget.value;const next={...JSON.parse(JSON.stringify(unwrap(a))),classNames:names};saveAnalysis(next);syncClassMaps(next);}}/><button onClick={()=>setSelection(a.result.groups[i()].map((ix:number)=>a.keys[a.result.indices[ix]]))}>{t('Sélectionner','Select')}</button></label>}</For></div><ClusterResults a={a} t={t} onCut={recut}/>
++ <section><h3>{t('Comparer deux classifications','Compare two classifications')}</h3><select value={compareId()} onChange={e=>setCompareId(e.currentTarget.value)}><option value="">—</option><For each={analyses().filter(b=>b.kind==='cluster'&&b.id!==a.id)}>{b=><option value={b.id}>{b.name}</option>}</For></select><Show when={comparison()} keyed>{c=><><p>ARI = <strong>{fmt(c.ari)}</strong> · n {t('commun','common')} = {c.n}</p><Table title={t('Table de contingence','Contingency table')} headers={['A / B',...c.columns.map(String)]} rows={()=>c.counts.map((row:number[],i:number)=>[c.rows[i],...row])}/><button onClick={alignColors}>{t('Rapprocher les couleurs de B avec A','Match B colors to A')}</button><Table title={t('Comparaison des effectifs et profils','Count and profile comparison')} headers={['Analyse','Classe','n',...a.result.variables]} rows={()=>[a,analyses().find(b=>b.id===compareId())!].flatMap(b=>b.result.profiles.classes.map((c:any)=>[b.name,c.class,c.n,...a.result.variables.map((v:string)=>c.standardized[b.result.variables.indexOf(v)]??null)]))}/></>}</Show></section></Show>
++ </section>}</Show>
++ </div></div></Portal></Show>;
++}
+diff --git a/src/multivariate/Results.tsx b/src/multivariate/Results.tsx
+new file mode 100644
+index 00000000..737309cd
+--- /dev/null
++++ b/src/multivariate/Results.tsx
+@@ -0,0 +1,100 @@
++import {For,Show,createSignal,createMemo} from 'solid-js';
++import * as Plot from '@observablehq/plot';
++import jStat from 'jstat';
++import Chart from './Chart';
++import Table,{fmt} from './Table';
++import { AnalysisRecord,selectKeys,COLORS } from './store';
++import {mean,cutTree,profiles} from './engine';
++import {exportSvg} from './exports';
++export const pointKeys=(a:AnalysisRecord)=>a.result.indices.map((row:number)=>a.keys[row]);
++export function RegressionResults(props:{a:AnalysisRecord;t:(fr:string,en:string)=>string}){
++ const r=()=>props.a.result,t=props.t,keys=()=>pointKeys(props.a),labels=()=>r().indices.map((i:number)=>props.a.labels[i]);
++ const points=(x:number[],y:number[])=>x.map((v,i)=>({x:v,y:y[i],key:keys()[i],label:labels()[i]})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
++ const scatter=(title:string,x:()=>number[],y:()=>number[],extra:()=>any[]=()=>[])=> <Chart title={title} points={()=>points(x(),y())} options={()=>({x:{label:title.split(' / ')[0]},y:{grid:true},marks:[...extra(),Plot.dot(points(x(),y()),{x:'x',y:'y',fill:'#287c66',r:4,title:(d:any)=>`${d.label}\nx=${fmt(d.x)}; y=${fmt(d.y)}`,tip:true})]})}/>;
++ return <><p class="mv-notice">{t('Performances sur l’échantillon d’ajustement ; aucune validation externe. Résidu = observé − prédit. Les tests supposent des erreurs indépendantes, homoscédastiques et normalement distribuées pour les petits échantillons. L’autocorrélation spatiale peut invalider les p-values. Une association ne démontre pas une causalité.','Training performance only; no external validation. Residual = observed − predicted. Tests assume independent, homoscedastic errors and normality in small samples. Spatial autocorrelation can invalidate p-values. Association does not establish causality.')}</p>
++ <p><strong>{r().y}</strong> = {r().coefficients.map((c:any,i:number)=>`${i?' + ':''}${fmt(c.estimate)}${c.term==='(Intercept)'?'':` × ${c.term}`}`).join('')}</p>
++ <Table title={t('Indicateurs du modèle','Model metrics')} headers={['n','df','R²','R² ajusté / adjusted','RMSE','MAE','σ','F','p(F)','Condition']} rows={()=>[[r().n,r().df,r().r2,r().adjustedR2,r().rmse,r().mae,r().sigma,r().f,r().fP,r().condition]]}/>
++ <p>{t('R² : fraction de variation expliquée (non centrée sans constante). R² ajusté : correction pour le nombre de paramètres. RMSE = √moyenne(résidu²) ; MAE = moyenne(|résidu|). IC à 95 % fondés sur Student. Les coefficients standardisés sont b × écart-type(X) / écart-type(Y).','R²: explained variation (uncentered without intercept). Adjusted R² penalizes parameter count. RMSE = √mean(residual²); MAE = mean(|residual|). Student 95% confidence intervals. Standardized coefficients = b × SD(X) / SD(Y).')}</p>
++ <Table title={t('Coefficients et IC à 95 %','Coefficients and 95% CI')} headers={['Terme / Term','b brut / raw','β standardisé','SE','t','p','IC inf.','IC sup.']} rows={()=>r().coefficients.map((c:any)=>[c.term,c.estimate,c.standardized,c.se,c.t,c.p,c.lower,c.upper])}/>
++ <Table title={'VIF'} headers={['X','VIF']} rows={()=>r().x.map((v:string,i:number)=>[v,r().vif[i]])}/>
++ <Show when={r().vif.some((v:number)=>v>5)}><p class="mv-warning">{t('VIF > 5 : multicolinéarité importante. Les coefficients peuvent être instables.','VIF > 5: substantial multicollinearity. Coefficients may be unstable.')}</p></Show>
++ <div class="mv-plots">
++ {scatter(t('Observé / prédit','Observed / predicted'),()=>r().observed,()=>r().predicted,()=>[Plot.line([[Math.min(...r().observed,...r().predicted),Math.min(...r().observed,...r().predicted)],[Math.max(...r().observed,...r().predicted),Math.max(...r().observed,...r().predicted)]],{stroke:'#777',strokeDasharray:'4,4'})])}
++ {scatter(t('Résidus / valeurs prédites','Residuals / fitted values'),()=>r().predicted,()=>r().residuals,()=>[Plot.ruleY([0])])}
++ <Chart title={t('Histogramme des résidus','Residual histogram')} options={()=>({marks:[Plot.rectY(r().residuals,Plot.binX({y:'count'},{x:(d:number)=>d,thresholds:15})),Plot.ruleY([0])]})}/>
++ <Chart title={'QQ-plot'} points={()=>{const s=r().residuals.map((v:number,i:number)=>({v,i})).sort((a:any,b:any)=>a.v-b.v);return s.map((o:any,i:number)=>({x:jStat.normal.inv((i+.5)/s.length,0,1),y:o.v,key:keys()[o.i],label:labels()[o.i]}));}} options={()=>{const a=r().residuals.map((v:number,i:number)=>({v,i})).sort((a:any,b:any)=>a.v-b.v);const pts=a.map((o:any,i:number)=>({x:jStat.normal.inv((i+.5)/a.length,0,1),y:o.v,label:labels()[o.i]}));return {x:{label:'Quantiles N(0,1)'},y:{label:'Résidus / Residuals'},marks:[Plot.dot(pts,{x:'x',y:'y',fill:'#287c66',title:'label',tip:true})]};}}/>
++ <Chart title={t('Coefficients et intervalles de confiance','Coefficients and confidence intervals')} options={()=>({x:{grid:true},marks:[Plot.ruleX([0]),Plot.ruleY(r().coefficients,{y:'term',x1:'lower',x2:'upper',stroke:'#287c66'}),Plot.dot(r().coefficients,{x:'estimate',y:'term',fill:'#287c66',tip:true})]})}/>
++ <Chart title={t('Coefficients standardisés','Standardized coefficients')} options={()=>({marks:[Plot.ruleX([0]),Plot.barX(r().coefficients.filter((c:any)=>c.standardized!==null),{x:'standardized',y:'term',fill:'#287c66',tip:true})]})}/>
++ {scatter(t('Distances de Cook','Cook distances'),()=>r().cook.map((_:number,i:number)=>i+1),()=>r().cook,()=>[Plot.ruleY([4/r().n],{stroke:'red',strokeDasharray:'4,4'})])}
++ {scatter(t('Leviers et résidus standardisés','Leverage and standardized residuals'),()=>r().leverage,()=>r().standardizedResiduals,()=>[Plot.ruleY([0]),Plot.ruleX([2*r().coefficients.length/r().n],{stroke:'red',strokeDasharray:'4,4'})])}
++ </div><Table title={t('Diagnostics individuels','Individual diagnostics')} headers={['ID','Observé','Prédit','Résidu','Résidu std','Levier','Cook']} keys={keys} rows={()=>r().indices.map((row:number,i:number)=>[props.a.labels[row],r().observed[i],r().predicted[i],r().residuals[i],r().standardizedResiduals[i],r().leverage[i],r().cook[i]])}/></>;
++}
++export function PcaResults(props:{a:AnalysisRecord;t:(fr:string,en:string)=>string;onCluster:()=>void}){
++ const [ax,setAx]=createSignal(0),[ay,setAy]=createSignal(1),[colorMode,setColorMode]=createSignal('contribution'),[colorField,setColorField]=createSignal(''),[classId,setClassId]=createSignal('');
++ const r=()=>props.a.result,t=props.t,keys=()=>pointKeys(props.a);
++ const scores=()=>r().scores.map((v:number[],i:number)=>({x:v[ax()],y:v[ay()],key:keys()[i],label:props.a.labels[r().indices[i]],index:i,color:scoreColor(i)}));
++ const scoreColor=(i:number)=>{const a=props.a.parameters.classifications?.find((a:any)=>a.id===classId());if(a)return a.colors[(a.labels[keys()[i]]||1)-1];const vals=props.a.parameters.colorValues?.[colorField()];return vals?.[r().indices[i]]??'#287c66';};
++ const variables=()=>r().variables.map((v:string,j:number)=>({name:v,x:r().correlations[j][ax()],y:r().correlations[j][ay()],quality:colorMode()==='contribution'?r().variableContributions[j][ax()]+r().variableContributions[j][ay()]:r().variableCos2[j][ax()]+r().variableCos2[j][ay()]}));
++ const axis=(j:number)=>`CP${j+1} (${fmt(r().explained[j])} %)`;
++ const circle=Array.from({length:101},(_,i)=>({x:Math.cos(i*2*Math.PI/100),y:Math.sin(i*2*Math.PI/100)}));
++ const bar=(title:string,values:()=>number[],names:()=>string[])=> <Chart title={title} options={()=>({marginBottom:85,x:{tickRotate:-40},marks:[Plot.barY(values().map((v,i)=>({name:names()[i],value:v})),{x:'name',y:'value',fill:'#287c66',tip:true})]})}/>;
++ return <><p>{t('L’ACP résume les variables par des axes orthogonaux. La contribution mesure le rôle dans la construction d’un axe ; le cos² mesure la qualité de représentation. Le signe des axes est arbitraire. Variance et standardisation calculées avec le diviseur n − 1 (convention prcomp).','PCA summarizes variables along orthogonal axes. Contribution measures influence on an axis; squared cosine measures representation quality. Axis signs are arbitrary. Variance and scaling use n − 1 (prcomp convention).')}</p>
++ <div class="mv-inline"><label>Axe X <select value={ax()} onChange={e=>setAx(+e.currentTarget.value)}><For each={r().eigenvalues}>{(_:number,i)=><option value={i()}>{axis(i())}</option>}</For></select></label><label>Axe Y <select value={ay()} onChange={e=>setAy(+e.currentTarget.value)}><For each={r().eigenvalues}>{(_:number,i)=><option value={i()}>{axis(i())}</option>}</For></select></label><label>{t('Couleur des variables','Variable color')}<select value={colorMode()} onChange={e=>setColorMode(e.currentTarget.value)}><option value="contribution">Contribution</option><option value="quality">Cos²</option></select></label><button class="button is-success" onClick={props.onCluster}>{t('Lancer une CAH sur cette ACP','Cluster this PCA')}</button></div>
++ <Show when={ax()===ay()}><p class="mv-warning">{t('Choisissez deux axes différents.','Choose two distinct axes.')}</p></Show>
++ <div class="mv-inline"><label>{t('Colorer les individus par variable','Color individuals by variable')}<select value={colorField()} onChange={e=>{setColorField(e.currentTarget.value);setClassId('');}}><option value="">—</option><For each={Object.keys(props.a.parameters.colorValues||{})}>{v=><option>{v}</option>}</For></select></label><label>{t('Colorer par classification','Color by classification')}<select value={classId()} onChange={e=>setClassId(e.currentTarget.value)}><option value="">—</option><For each={props.a.parameters.classifications||[]}>{(a:any)=><option value={a.id}>{a.name}</option>}</For></select></label></div>
++ <div class="mv-plots"><Chart title={t('Cercle des corrélations','Correlation circle')} options={()=>({height:500,aspectRatio:1,x:{domain:[-1.15,1.15],label:axis(ax())},y:{domain:[-1.15,1.15],label:axis(ay())},color:{scheme:'viridis',legend:true},marks:[Plot.line(circle,{x:'x',y:'y',stroke:'#888'}),Plot.ruleX([0]),Plot.ruleY([0]),Plot.arrow(variables(),{x1:0,y1:0,x2:'x',y2:'y',stroke:'quality',strokeWidth:2,tip:true}),Plot.text(variables(),{x:'x',y:'y',text:'name',dy:-12,fontSize:12})]})}/>
++ <Chart title={t('Projection des individus','Individual scores')} points={scores} options={()=>({x:{label:axis(ax()),grid:true},y:{label:axis(ay()),grid:true},color:{legend:!!colorField(),scheme:'viridis'},marks:[Plot.ruleX([0]),Plot.ruleY([0]),Plot.dot(scores(),{x:'x',y:'y',fill:'color',r:4,title:'label',tip:true})]})}/>
++ <Chart title={t('Variance expliquée et cumulée','Explained and cumulative variance')} options={()=>({y:{domain:[0,100],label:'%'},marks:[Plot.barY(r().explained.map((v:number,i:number)=>({cp:`CP${i+1}`,variance:v,cumulative:r().cumulative[i]})),{x:'cp',y:'variance',fill:'#287c66',tip:true}),Plot.lineY(r().cumulative.map((v:number,i:number)=>({cp:`CP${i+1}`,value:v})),{x:'cp',y:'value',stroke:'#dd6677',marker:'circle',tip:true})]})}/>
++ <Chart title={t('Matrice de corrélation','Correlation matrix')} options={()=>({marginBottom:100,marginLeft:120,x:{tickRotate:-45},color:{scheme:'RdBu',domain:[-1,1],legend:true},marks:[Plot.cell(r().correlationMatrix.flatMap((row:number[],i:number)=>row.map((v:number,j:number)=>({x:r().variables[i],y:r().variables[j],v}))),{x:'x',y:'y',fill:'v',tip:true})]})}/>
++ {bar(t('Contributions des variables à l’axe X (%)','Variable contributions to X (%)'),()=>r().variableContributions.map((v:number[])=>v[ax()]),()=>r().variables)}
++ {bar(t('Cos² des variables sur l’axe X','Variable cos² on X'),()=>r().variableCos2.map((v:number[])=>v[ax()]),()=>r().variables)}
++ {bar(t('Contributions des individus à l’axe X (%)','Individual contributions to X (%)'),()=>r().individualContributions.map((v:number[])=>v[ax()]),()=>r().indices.map((i:number)=>props.a.labels[i]))}
++ {bar(t('Cos² des individus sur le plan','Individual cos² on the plane'),()=>r().individualCos2.map((v:number[])=>v[ax()]+v[ay()]),()=>r().indices.map((i:number)=>props.a.labels[i]))}
++ <Chart title={t('Biplot symétrique (α = 1/2)','Symmetric biplot (α = 1/2)')} options={()=>{const d=r().eigenvalues.map((l:number)=>Math.sqrt(l*(r().n-1))),s=r().scores.map((v:number[],i:number)=>({x:d[ax()]>1e-12?v[ax()]/Math.sqrt(d[ax()]):0,y:d[ay()]>1e-12?v[ay()]/Math.sqrt(d[ay()]):0,label:props.a.labels[r().indices[i]]})),v=r().rotation.map((v:number[],j:number)=>({x:v[ax()]*Math.sqrt(d[ax()]),y:v[ay()]*Math.sqrt(d[ay()]),label:r().variables[j]}));return {x:{label:axis(ax())},y:{label:axis(ay())},marks:[Plot.dot(s,{x:'x',y:'y',fill:'#287c66',title:'label',tip:true}),Plot.arrow(v,{x1:0,y1:0,x2:'x',y2:'y',stroke:'#b2182b'}),Plot.text(v,{x:'x',y:'y',text:'label',dy:-10})]};}}/>
++ </div><p>{t('Biplot : individus U√D ; variables V√D, où Z = UDVᵀ. Aucune dilatation supplémentaire des vecteurs.','Biplot: individuals U√D; variables V√D, where Z = UDVᵀ. No additional arrow rescaling.')}</p>
++ <Table title={t('Valeurs propres','Eigenvalues')} headers={['CP','λ','Variance %','Cumul %']} rows={()=>r().eigenvalues.map((v:number,i:number)=>[i+1,v,r().explained[i],r().cumulative[i]])}/>
++ <Table title={t('Corrélations des variables','Variable correlations')} headers={['Variable',...r().eigenvalues.map((_:number,i:number)=>`CP${i+1}`)]} rows={()=>r().variables.map((v:string,j:number)=>[v,...r().correlations[j]])}/>
++ <For each={['correlationMatrix','rotation','coordinates','variableContributions','variableCos2']}>{key=><Table title={key} headers={['Variable',...(key==='correlationMatrix'?r().variables:r().eigenvalues.map((_:number,i:number)=>`CP${i+1}`))]} rows={()=>r().variables.map((v:string,j:number)=>[v,...r()[key][j]])}/>}</For>
++ <For each={['scores','individualContributions','individualCos2']}>{key=><Table title={key} headers={['ID',...r().eigenvalues.map((_:number,i:number)=>`CP${i+1}`)]} keys={keys} rows={()=>r().indices.map((v:number,j:number)=>[props.a.labels[v],...r()[key][j]])}/>}</For>
++ </>;
++}
++export function Dendrogram(props:{a:AnalysisRecord;onCut:(k:number)=>void;t:(fr:string,en:string)=>string}){
++ const [zoom,setZoom]=createSignal(1);let svg!:SVGSVGElement;const r=()=>props.a.result;
++ const nodes=createMemo(()=>{const r0=r(),n=r0.n,pos:any[]=Array.from({length:n},(_,i)=>({id:i,height:0,members:[i]}));r0.tree.merges.forEach((m:any,i:number)=>pos.push({id:n+i,height:m.height,members:[...pos[m.left].members,...pos[m.right].members],left:m.left,right:m.right}));let at=0;const order=(id:number)=>{const p=pos[id];if(p.left===undefined)p.x=at++;else {order(p.left);order(p.right);p.x=(pos[p.left].x+pos[p.right].x)/2;}};order(2*n-2);return pos;});
++ const h=()=>r().tree.merges.at(-1).height||1,w=()=>Math.max(740,r().n*9)*zoom(),x=(node:any)=>55+node.x/(r().n-1)*(w()-85),y=(height:number)=>355-height/h()*310;
++ const cutHeight=()=>r().k===1?h()*1.04:r().k===r().n?0:(r().tree.merges[r().n-r().k-1]?.height+r().tree.merges[r().n-r().k]?.height)/2;
++ const clickCut=(e:PointerEvent)=>{const rect=svg.getBoundingClientRect();const height=(355-(e.clientY-rect.top)*430/rect.height)/310*h();const k=r().n-r().tree.merges.filter((m:any)=>m.height<=height).length;props.onCut(Math.max(1,Math.min(r().n,k)));};
++ return <section class="mv-dendrogram"><div class="mv-chart-title"><h4>{props.t('Dendrogramme — cliquer pour déplacer la coupure','Dendrogram — click to move the cut')}</h4><span><button onClick={()=>exportSvg(svg,'dendrogram')}>SVG</button><button onClick={()=>exportSvg(svg,'dendrogram',true)}>PNG ×3</button></span></div><label>Zoom <input type="range" min="1" max="5" step=".25" value={zoom()} onInput={e=>setZoom(+e.currentTarget.value)}/></label><div class="mv-dendro-scroll"><svg ref={svg} width={w()} height="430" viewBox={`0 0 ${w()} 430`} onPointerDown={clickCut}>
++ <For each={[0,.25,.5,.75,1]}>{v=><><line x1="50" x2={w()-20} y1={y(v*h())} y2={y(v*h())} stroke="#eee"/><text x="3" y={y(v*h())} font-size="11">{fmt(v*h())}</text></>}</For>
++ <For each={nodes().filter(p=>p.left!==undefined)}>{node=>{const left=()=>nodes()[node.left],right=()=>nodes()[node.right],color=()=>new Set(node.members.map((i:number)=>r().labels[i])).size===1?props.a.colors[(r().labels[node.members[0]]-1)%props.a.colors.length]:'#777';return <path d={`M${x(left())},${y(left().height)} V${y(node.height)} H${x(right())} V${y(right().height)}`} fill="none" stroke={color()} stroke-width="2" style={{cursor:'pointer'}} onPointerDown={e=>{e.stopPropagation();selectKeys(node.members.map((i:number)=>props.a.keys[r().indices[i]]),e.ctrlKey||e.shiftKey);}}><title>{node.members.length} individus ; h={fmt(node.height)}</title></path>;}}</For>
++ <line x1="50" x2={w()-20} y1={y(cutHeight())} y2={y(cutHeight())} stroke="#cc0000" stroke-dasharray="6,4" stroke-width="2"/>
++ <For each={nodes().slice(0,r().n)}>{node=><g transform={`translate(${x(node)},365) rotate(65)`}><text font-size="10" fill={props.a.colors[(r().labels[node.id]-1)%props.a.colors.length]} onPointerDown={e=>{e.stopPropagation();selectKeys([props.a.keys[r().indices[node.id]]],e.ctrlKey||e.shiftKey);}}>{props.a.labels[r().indices[node.id]]}</text></g>}</For>
++ </svg></div></section>;
++}
++export function ClusterResults(props:{a:AnalysisRecord;t:(fr:string,en:string)=>string;onCut:(k:number)=>void}){
++ const [variable,setVariable]=createSignal(0),[ax,setAx]=createSignal(0),[ay,setAy]=createSignal(1);const t=props.t,r=()=>props.a.result,keys=()=>pointKeys(props.a);
++ const profile=()=>r().profiles.classes.flatMap((c:any)=>r().variables.map((v:string,j:number)=>({variable:v,value:c.standardized[j],class:props.a.classNames[c.class-1],color:props.a.colors[(c.class-1)%props.a.colors.length]})));
++ const color=()=>({domain:props.a.classNames,range:props.a.colors,legend:true});
++ const pts=()=>r().indices.map((row:number,i:number)=>({x:r().projection?.[i]?.[ax()]??0,y:r().projection?.[i]?.[ay()]??0,key:keys()[i],label:props.a.labels[row],class:props.a.classNames[r().labels[i]-1],color:props.a.colors[(r().labels[i]-1)%props.a.colors.length]}));
++ return <><p>{t('La CAH regroupe progressivement les individus proches. Ward.D2 minimise l’augmentation de l’inertie intra-classe et exige la distance euclidienne. Les profils reviennent toujours aux variables initiales. Une silhouette négative signale une affectation discutable.','HAC progressively joins nearby observations. Ward.D2 minimizes within-cluster inertia increase and requires Euclidean distance. Profiles always return to original variables. Negative silhouettes indicate questionable membership.')}</p>
++ <label>{t('Nombre de classes','Number of clusters')} <input aria-label="Nombre de classes / Number of clusters" type="number" min="1" max={r().n} value={r().k} onChange={e=>props.onCut(+e.currentTarget.value)}/><input aria-label="Coupure / Cut" type="range" min="1" max={Math.min(r().n,20)} value={r().k} onChange={e=>props.onCut(+e.currentTarget.value)}/></label>
++ <p>{r().tree.linkage} / {r().tree.distance}; {t('Silhouette moyenne','Mean silhouette')}: <strong>{fmt(r().silhouetteMean)}</strong></p>
++ <Dendrogram a={props.a} onCut={props.onCut} t={t}/>
++ <div class="mv-plots"><Chart title={t('Profils standardisés des classes — variables initiales','Standardized class profiles — original variables')} options={()=>({marginBottom:100,x:{tickRotate:-40},y:{grid:true,label:'Écarts-types / SD'},color:color(),marks:[Plot.ruleY([0]),Plot.lineY(profile(),{x:'variable',y:'value',stroke:'class',marker:'circle',tip:true})]})}/>
++ <Chart title={t('Heatmap des profils','Profile heatmap')} options={()=>({marginBottom:100,x:{tickRotate:-40},color:{scheme:'RdBu',pivot:0,legend:true},marks:[Plot.cell(profile(),{x:'variable',y:'class',fill:'value',tip:true})]})}/>
++ <Chart title={t('Profils en barres','Profile bars')} options={()=>({marginBottom:100,x:{tickRotate:-50},color:color(),marks:[Plot.ruleY([0]),Plot.barY(profile(),{x:'variable',y:'value',fx:'class',fill:'class',tip:true})]})}/>
++ <Chart title={t('Effectifs des classes','Cluster counts')} options={()=>({color:color(),marks:[Plot.barY(r().profiles.classes,{x:(d:any)=>props.a.classNames[d.class-1],y:'n',fill:(d:any)=>props.a.classNames[d.class-1],tip:true})]})}/>
++ <Chart title={t('Silhouettes individuelles','Individual silhouettes')} options={()=>({x:{label:'Silhouette',domain:[-1,1]},y:{axis:null},color:color(),marks:[Plot.ruleX([0]),Plot.barX(r().silhouette.map((v:number,i:number)=>({v,i,label:props.a.labels[r().indices[i]],class:props.a.classNames[r().labels[i]-1]})).sort((a:any,b:any)=>a.class.localeCompare(b.class)||b.v-a.v),{x:'v',y:'i',fill:'class',title:'label',tip:true})]})}/>
++ <Chart title={t('Hauteurs d’agrégation','Merge heights')} options={()=>({x:{label:'Fusion / Merge'},y:{label:'Hauteur / Height'},marks:[Plot.lineY(r().tree.merges.map((m:any,i:number)=>({i:i+1,height:m.height})),{x:'i',y:'height',stroke:'#287c66',tip:true})]})}/>
++ <Chart title={t('Sauts d’agrégation','Merge height jumps')} options={()=>({marks:[Plot.barY(r().tree.merges.map((m:any,i:number)=>({i:i+1,jump:m.height-(r().tree.merges[i-1]?.height||0)})),{x:'i',y:'jump',fill:'#287c66',tip:true})]})}/>
++ <Chart title={t('Inertie intra selon le nombre de classes','Within inertia by cluster count')} options={()=>({x:{label:'k'},y:{label:'Somme des carrés euclidiens / Euclidean SS'},marks:[Plot.lineY(Array.from({length:Math.min(15,r().n)},(_,i)=>({k:i+1,v:profiles(r().inputData,cutTree(r().tree,i+1).labels).within})),{x:'k',y:'v',marker:'circle',stroke:'#287c66',tip:true})]})}/>
++ </div><label>{t('Variable du boxplot','Boxplot variable')}<select value={variable()} onChange={e=>setVariable(+e.currentTarget.value)}><For each={r().variables}>{(v:string,i)=><option value={i()}>{v}</option>}</For></select></label>
++ <Chart title={t('Distribution par classe','Distribution by cluster')} options={()=>({color:color(),y:{label:r().variables[variable()]},marks:[Plot.boxY(r().data.map((v:number[],i:number)=>({v:v[variable()],class:props.a.classNames[r().labels[i]-1]})),{x:'class',y:'v',fill:'class'})]})}/>
++ <Show when={r().projection}><div class="mv-inline"><label>CP X <select value={ax()} onChange={e=>setAx(+e.currentTarget.value)}><For each={r().projection?.[0]}>{(_:number,i)=><option value={i()}>CP{i()+1}</option>}</For></select></label><label>CP Y <select value={ay()} onChange={e=>setAy(+e.currentTarget.value)}><For each={r().projection?.[0]}>{(_:number,i)=><option value={i()}>CP{i()+1}</option>}</For></select></label></div><Chart title={t('CAH sur ACP — individus et centres des classes','HAC on PCA — individuals and cluster centers')} points={pts} options={()=>{const centers=r().groups.map((g:number[],i:number)=>({x:mean(g.map(j=>pts()[j].x)),y:mean(g.map(j=>pts()[j].y)),class:props.a.classNames[i]}));return {x:{label:`CP${ax()+1}`},y:{label:`CP${ay()+1}`},color:color(),marks:[Plot.ruleX([0]),Plot.ruleY([0]),Plot.dot(pts(),{x:'x',y:'y',fill:'class',title:'label',r:4,tip:true}),Plot.dot(centers,{x:'x',y:'y',fill:'class',stroke:'black',r:9,symbol:'cross',tip:true})]};}}/><Chart title={t('Profils sur les composantes sélectionnées','Profiles on selected components')} options={()=>({color:color(),marks:[Plot.ruleY([0]),Plot.lineY(r().groups.flatMap((g:number[],i:number)=>r().selectedComponents.map((c:number)=>({cp:`CP${c+1}`,value:mean(g.map(j=>r().projection[j][c])),class:props.a.classNames[i]}))),{x:'cp',y:'value',stroke:'class',marker:'circle',tip:true})]})}/></Show>
++ <Table title={t('Effectifs et silhouettes','Counts and silhouettes')} headers={['Classe','n','Proportion','Silhouette']} rows={()=>r().profiles.classes.map((c:any,i:number)=>[props.a.classNames[i],c.n,c.proportion,r().silhouetteByClass[i]])}/>
++ <Table title={t('Inerties — espace de classification','Inertia — clustering space')} headers={['Totale','Intra','Inter','Inter / total']} rows={()=>{const p=profiles(r().inputData,r().labels);return [[p.total,p.within,p.between,p.betweenRatio]];}}/>
++ <p>{t('Inerties : sommes de carrés euclidiens dans l’espace de classification ; pour Manhattan et les liaisons autres que Ward, elles restent descriptives et ne sont pas le critère optimisé.','Inertia: Euclidean sums of squares in the clustering space; for Manhattan and non-Ward linkages these are descriptive, not the optimized criterion.')}</p>
++ <For each={['means','medians','sds','standardized']}>{key=><Table title={key+' — '+t('variables initiales','original variables')} headers={['Classe',...r().variables]} rows={()=>r().profiles.classes.map((c:any,i:number)=>[props.a.classNames[i],...c[key]])}/>}</For>
++ <Table title={t('Affectations individuelles','Individual memberships')} headers={['ID','Classe','Silhouette']} keys={keys} rows={()=>r().indices.map((row:number,i:number)=>[props.a.labels[row],props.a.classNames[r().labels[i]-1],r().silhouette[i]])}/>
++ </>;
++}
+diff --git a/src/multivariate/Table.tsx b/src/multivariate/Table.tsx
+new file mode 100644
+index 00000000..1a6dd617
+--- /dev/null
++++ b/src/multivariate/Table.tsx
+@@ -0,0 +1,5 @@
++import {For,createSignal} from 'solid-js';
++import {csv,download} from './exports';
++import {selection,selectKeys} from './store';
++export const fmt=(v:any):string=>v===null||v===undefined?'—':typeof v==='number'?(Number.isFinite(v)?(Math.abs(v)<.0001&&v!==0?v.toExponential(3):Number(v.toPrecision(6)).toLocaleString(undefined,{maximumSignificantDigits:6})):'—'):String(v);
++export default function Table(props:{title:string;headers:string[];rows:()=>any[][];keys?:()=>string[]}){const [limit,setLimit]=createSignal(100);const text=()=>csv([props.headers,...props.rows()]);return <section class="mv-table"><div class="mv-chart-title"><h4>{props.title}</h4><span><button onClick={()=>download(props.title+'.csv','\uFEFF'+text(),'text/csv')}>CSV</button><button onClick={()=>navigator.clipboard.writeText(text())}>Copier / Copy</button></span></div><div class="mv-table-scroll"><table><thead><tr><For each={props.headers}>{h=><th>{h}</th>}</For></tr></thead><tbody><For each={props.rows().slice(0,limit())}>{(r,i)=><tr classList={{'mv-row-selected':selection().includes(props.keys?.()[i()]||'')}} onClick={e=>{const key=props.keys?.()[i()];if(key)selectKeys([key],e.ctrlKey||e.shiftKey);}}><For each={r}>{v=><td>{fmt(v)}</td>}</For></tr>}</For></tbody></table></div>{props.rows().length>limit()&&<button onClick={()=>setLimit(limit()+200)}>Afficher la suite / Show more ({props.rows().length})</button>}</section>;}
+diff --git a/src/multivariate/exports.ts b/src/multivariate/exports.ts
+new file mode 100644
+index 00000000..86970a0f
+--- /dev/null
++++ b/src/multivariate/exports.ts
+@@ -0,0 +1,8 @@
++import { AnalysisRecord } from './store';
++import { outputColumns } from './integration';
++export const escape=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
++export function download(name:string,data:string|Blob,type='text/plain'){const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
++export function csv(rows:unknown[][]){return rows.map(r=>r.map(v=>{const s=v===null||v===undefined?'':String(v);return '"'+s.replaceAll('"','""')+'"';}).join(',')).join('\r\n');}
++export function exportData(a:AnalysisRecord){const cols=outputColumns(a),ix=new Map(a.result.indices.map((row:number,i:number)=>[row,i]));download(`${a.name}.csv`,'\uFEFF'+csv([['id','label','included',...Object.keys(cols)],...a.keys.map((key,row)=>[key,a.labels[row],ix.has(row),...Object.values(cols).map(v=>ix.has(row)?v[ix.get(row) as number]:null)])]),'text/csv;charset=utf-8');}
++export function exportSvg(svg:SVGSVGElement,name:string,png=false){const copy=svg.cloneNode(true) as SVGSVGElement;copy.setAttribute('xmlns','http://www.w3.org/2000/svg');copy.style.background='white';const text=new XMLSerializer().serializeToString(copy);if(!png){download(name+'.svg',text,'image/svg+xml');return;}const url=URL.createObjectURL(new Blob([text],{type:'image/svg+xml'}));const image=new Image();image.onload=()=>{const canvas=document.createElement('canvas');canvas.width=Number(svg.getAttribute('width')||800)*3;canvas.height=Number(svg.getAttribute('height')||460)*3;const ctx=canvas.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>{if(blob)download(name+'.png',blob);});URL.revokeObjectURL(url);};image.src=url;}
++export function report(a:AnalysisRecord,root:HTMLElement){const tables=Array.from(root.querySelectorAll('table')).map(t=>t.outerHTML).join('');const graphics=Array.from(root.querySelectorAll('.mv-chart svg,.mv-dendrogram svg')).map(s=>new XMLSerializer().serializeToString(s)).join('');download(`${a.name}.html`,`<!doctype html><meta charset="utf-8"><title>${escape(a.name)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #ccc;padding:6px}svg{max-width:100%;height:auto}</style><h1>${escape(a.name)}</h1><p>Magrit – Analyse multivariée, version dérivée GPL-3.0-or-later. ${escape(a.created)}</p><p>n=${a.result.n}; exclusions=${a.result.excluded.length}; imputations=${a.result.imputed.length}. Les scores de régression sont calculés sur l’échantillon d’ajustement, sans validation externe.</p><pre>${escape(JSON.stringify(a.parameters,null,2))}</pre>${tables}${graphics}<script type="application/json" id="analysis">${JSON.stringify(a).replaceAll('<','\\u003c')}</script>`,'text/html');}
+diff --git a/src/multivariate/integration.ts b/src/multivariate/integration.ts
+new file mode 100644
+index 00000000..a5ca19e2
+--- /dev/null
++++ b/src/multivariate/integration.ts
+@@ -0,0 +1,37 @@
++import { produce, unwrap } from 'solid-js/store';
++import { layersDescriptionStore,setLayersDescriptionStore } from '../store/LayersDescriptionStore';
++import { applicationSettingsStore } from '../store/ApplicationSettingsStore';
++import { generateIdLayer } from '../helpers/layers';
++import { generateIdLegend } from '../helpers/legends';
++import { getPossibleLegendPosition } from '../components/LegendRenderer/common';
++import { ID, AnalysisRecord } from './store';
++export function outputColumns(a:AnalysisRecord):Record<string,(number|string|null)[]> {
++ const r=a.result;if(a.kind==='regression')return {observed:r.observed,predicted:r.predicted,residual:r.residuals,residual_std:r.standardizedResiduals,residual_abs:r.residuals.map(Math.abs),cook:r.cook,leverage:r.leverage};
++ if(a.kind==='cluster')return {class:r.labels.map(String),silhouette:r.silhouette};
++ const result:Record<string,number[]>={};r.eigenvalues.forEach((_:number,j:number)=>{result[`CP${j+1}`]=r.scores.map((v:number[])=>v[j]);result[`contrib_CP${j+1}`]=r.individualContributions.map((v:number[])=>v[j]);result[`cos2_CP${j+1}`]=r.individualCos2.map((v:number[])=>v[j]);});result.cos2_plan12=r.individualCos2.map((v:number[])=>v[0]+(v[1]||0));return result;
++}
++export function addColumns(a:AnalysisRecord,prefix:string){
++ if(!/^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(prefix))throw Error('Préfixe : lettres, chiffres et _ / Prefix: letters, digits and _.');
++ const cols=outputColumns(a), names=Object.keys(cols).map(k=>`${prefix}_${k}`), layer=layersDescriptionStore.layers.find(l=>l.id===a.layerId)!;
++ if(names.some(k=>layer.fields.some(f=>f.name===k)))throw Error('Ces noms existent déjà. Choisissez un autre préfixe / Names already exist; choose another prefix.');
++ const rowByKey=new Map(a.result.indices.map((row:number,i:number)=>[a.keys[row],i]));
++ setLayersDescriptionStore(produce((s:any)=>{const l=s.layers.find((v:any)=>v.id===a.layerId);l.data.features.forEach((f:any)=>{const i=rowByKey.get(f.properties[ID]) as number|undefined;Object.entries(cols).forEach(([key,values],j)=>{f.properties[names[j]]=i===undefined?null:values[i];});});Object.keys(cols).forEach((key,j)=>l.fields.push({name:names[j],dataType:key==='class'?'string':'number',type:key==='class'?'categorical':'ratio',hasMissingValues:rHasMissing(a,cols[key])}));const rec=l.multivariate.find((r:any)=>r.id===a.id);if(rec)rec.fields.push(...names);}));return names;
++}
++function rHasMissing(a:AnalysisRecord,v:any[]){return a.result.excluded.length>0||v.some(x=>x===null);}
++export function makeMap(a:AnalysisRecord,column:string,title:string,prefix:string){
++ const source=layersDescriptionStore.layers.find(l=>l.id===a.layerId)!;
++ const cols=outputColumns(a);const values=cols[column];if(!values)throw Error('Variable absente / Missing output.');
++ const field=`${prefix}_${column}`;const rowByKey=new Map(a.result.indices.map((row:number,i:number)=>[a.keys[row],i]));
++ const data=JSON.parse(JSON.stringify(unwrap(source.data)));data.features.forEach((f:any)=>{const ix=rowByKey.get(f.properties[ID]) as number|undefined;f.properties[field]=ix===undefined?null:values[ix];});
++ const id=generateIdLayer(), categorical=column==='class', signed=/residual$|residual_std|CP\d+$/.test(column)&&!column.includes('cos2')&&!column.includes('contrib');
++ const numeric=values.filter((v):v is number=>typeof v==='number'&&Number.isFinite(v));if(!numeric.length && !categorical)throw Error('Aucune valeur cartographiable / No finite value to map.');
++ const extent=Math.max(...numeric.map(Math.abs),1e-12),lo=Math.min(...numeric),hi=Math.max(...numeric),breaks=signed?[-extent,-extent*.6,-extent*.2,extent*.2,extent*.6,extent]:Array.from({length:6},(_,i)=>(hi>lo?lo:lo-0.5)+((hi>lo?hi-lo:1)*i/5));
++ const colors=signed?['#2166ac','#67a9cf','#f7f7f7','#ef8a62','#b2182b']:['#eff3ff','#bdd7e7','#6baed6','#3182bd','#08519c'];
++ const mapping=Array.from({length:a.result.k||0},(_,i)=>({value:String(i+1),categoryName:a.classNames[i]||`Classe ${i+1}`,color:a.colors[i%a.colors.length],count:a.result.labels.filter((v:number)=>v===i+1).length,show:true}));
++ mapping.push({value:null as any,categoryName:'No data',color:'#dddddd',count:data.features.length-values.length,show:true});
++ const layer:any={...JSON.parse(JSON.stringify(unwrap(source))),id,name:title,data,fields:[...source.fields.filter(f=>f.name!==field),{name:field,dataType:categorical?'string':'number',type:categorical?'categorical':'ratio',hasMissingValues:a.result.excluded.length>0}],multivariate:[],statsAnalysisId:a.id,representationType:categorical?'categoricalChoropleth':'choropleth',visible:true,fillOpacity:1,strokeColor:'#444444',strokeWidth:.35,strokeOpacity:1,dropShadow:null,rendererParameters:categorical?{variable:field,mapping}:{variable:field,method:'manual',classes:5,breaks,palette:{id:'stats-diverging',name:signed?'RdBu':'Blues',number:5,type:signed?'diverging':'sequential',colors,provenance:'user',reversed:false},noDataColor:'#dddddd',entitiesByClass:Array.from({length:5},(_,i)=>numeric.filter(v=>v>=breaks[i]&&(i===4?v<=breaks[i+1]:v<breaks[i+1])).length)}};
++ const defaults=applicationSettingsStore.defaultLegendSettings;
++ const legend:any={id:generateIdLegend(),layerId:id,title:{...defaults.title,text:title},subtitle:{...defaults.subtitle,text:a.name},note:{...defaults.note,text:'Magrit – Analyse multivariée'},position:getPossibleLegendPosition(150,300),visible:true,roundDecimals:2,backgroundRect:{visible:false},type:categorical?'categoricalChoropleth':'choropleth',orientation:'vertical',boxWidth:35,boxHeight:25,boxSpacing:0,boxSpacingNoData:10,boxCornerRadius:0,labels:{...defaults.labels},noDataLabel:'No data',noDataBox:true,stroke:false,tick:false};
++ setLayersDescriptionStore(produce((s:any)=>{s.layers.forEach((l:any)=>{if(l.id===a.layerId||l.statsAnalysisId)l.visible=false;});s.layers.push(layer);s.layoutFeaturesAndLegends.forEach((l:any)=>{if(s.layers.find((p:any)=>p.id===l.layerId&&!p.visible))l.visible=false;});s.layoutFeaturesAndLegends.push(legend);}));return id;
++}
++export function syncClassMaps(a:AnalysisRecord){setLayersDescriptionStore(produce((s:any)=>{const indices=new Map(a.result.indices.map((row:number,i:number)=>[a.keys[row],i]));s.layers.filter((l:any)=>l.statsAnalysisId===a.id&&l.representationType==='categoricalChoropleth').forEach((l:any)=>{const variable=l.rendererParameters.variable;l.data.features.forEach((f:any)=>{const i=indices.get(f.properties[ID]) as number|undefined;f.properties[variable]=i===undefined?null:String(a.result.labels[i]);});l.rendererParameters.mapping=Array.from({length:a.result.k},(_,i)=>({value:String(i+1),categoryName:a.classNames[i],color:a.colors[i%a.colors.length],count:a.result.groups[i].length,show:true})).concat([{value:null as any,categoryName:'No data',color:'#ddd',count:a.keys.length-a.result.n,show:true}]);});}));}
+diff --git a/src/multivariate/store.ts b/src/multivariate/store.ts
+new file mode 100644
+index 00000000..28fda091
+--- /dev/null
++++ b/src/multivariate/store.ts
+@@ -0,0 +1,15 @@
++import { createSignal } from 'solid-js';
++import { produce } from 'solid-js/store';
++import { layersDescriptionStore, setLayersDescriptionStore } from '../store/LayersDescriptionStore';
++export const ID = '__mgt_stats_id';
++export const COLORS=['#4477aa','#ee6677','#228833','#ccbb44','#66ccee','#aa3377','#bbbbbb','#000000','#44aa99','#882255','#999933','#ddcc77'];
++export interface AnalysisRecord {id:string;name:string;created:string;kind:'regression'|'pca'|'cluster';layerId:string;keys:string[];labels:string[];parameters:Record<string,any>;result:any;colors:string[];classNames:string[];fields:string[];sourcePca?:string;}
++export const [panelOpen,setPanelOpen]=createSignal(false);
++export const [activeId,setActiveId]=createSignal('');
++export const [selection,setSelection]=createSignal<string[]>([]);
++export function selectKeys(keys:string[],add=false){setSelection(add?[...new Set([...selection(),...keys])]:keys);}
++export function analyses():AnalysisRecord[]{return layersDescriptionStore.layers.flatMap(l=>l.multivariate||[]);}
++export function ensureIds(layerId:string){setLayersDescriptionStore(produce((s:any)=>{const l=s.layers.find((v:any)=>v.id===layerId);const seen=new Set();l.data.features.forEach((f:any)=>{let key=f.properties[ID];if(!key||seen.has(key)){key=crypto.randomUUID();f.properties[ID]=key;}seen.add(key);});if(!l.fields.some((f:any)=>f.name===ID))l.fields.push({name:ID,dataType:'string',type:'identifier',hasMissingValues:false});}));}
++export function saveAnalysis(a:AnalysisRecord){setLayersDescriptionStore(produce((s:any)=>{const l=s.layers.find((v:any)=>v.id===a.layerId);l.multivariate ||= [];const i=l.multivariate.findIndex((v:any)=>v.id===a.id);if(i<0)l.multivariate.push(a);else l.multivariate[i]=a;}));setActiveId(a.id);}
++export function removeAnalysis(a:AnalysisRecord){setLayersDescriptionStore(produce((s:any)=>{const l=s.layers.find((v:any)=>v.id===a.layerId);l.multivariate=l.multivariate.filter((v:any)=>v.id!==a.id);}));if(activeId()===a.id)setActiveId('');}
++export function selectFromFeature(key:string,event:MouseEvent){if(panelOpen() && key){event.stopPropagation();selectKeys([key],event.ctrlKey||event.metaKey||event.shiftKey);}}
+diff --git a/src/multivariate/styles.css b/src/multivariate/styles.css
+new file mode 100644
+index 00000000..a0ba08de
+--- /dev/null
++++ b/src/multivariate/styles.css
+@@ -0,0 +1 @@
++.mv-panel{position:fixed;inset:calc(var(--header-height) + 10px) 18px 15px calc(var(--left-menu-width) + 18px);z-index:39;background:var(--bulma-scheme-main,#fff);color:var(--bulma-text,#263238);box-shadow:0 10px 60px #0005;border:1px solid #538f7a;border-radius:8px;display:flex;flex-direction:column;font-size:15px;min-width:380px}.mv-panel.mv-compact{left:auto;width:410px;max-height:85vh;opacity:.97}.mv-header{padding:14px 18px;background:#1f7359;color:white;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-shrink:0}.mv-header small{display:block;color:#e0eee8;font-size:12px}.mv-body{padding:20px;overflow:auto;scrollbar-gutter:stable}.mv-panel button,.mv-panel input,.mv-panel select{font:inherit}.mv-panel button{cursor:pointer;border:1px solid #b3c5bf;background:#f5faf7;color:#235442;border-radius:4px;padding:6px 10px}.mv-panel button:hover{background:#e2eee8}.mv-panel button:disabled{opacity:.5;cursor:progress}.mv-panel .is-success{background:#247e5f;color:white}.mv-header button{background:transparent;color:white;border-color:#95b9ac}.mv-panel input,.mv-panel select{padding:6px;border:1px solid #aebeb8;border-radius:3px;background:var(--bulma-scheme-main,#fff);color:inherit;max-width:100%}.mv-panel input[type=number]{width:100px}.mv-panel label{display:flex;flex-direction:column;gap:5px;font-weight:500}.mv-panel label.mv-checkbox{flex-direction:row;align-items:center;gap:7px}.mv-toolbar,.mv-inline,.mv-actions,.mv-result-title,.mv-chart-title{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.mv-toolbar{justify-content:flex-start}.mv-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:15px;margin-bottom:16px}.mv-form,.mv-history,.mv-results{border-top:1px solid #d5e0dc;margin-top:22px;padding-top:12px}.mv-panel h3{font-size:21px;margin:12px 0}.mv-panel h4{font-size:16px;margin:5px 0;font-weight:600}.mv-variables{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 16px}.mv-panel fieldset{border:1px solid #c8d6cf;border-radius:5px;padding:12px}.mv-help{background:#edf5f0;padding:12px;margin-top:16px;color:#294c3c}.mv-help summary{cursor:pointer;font-weight:600}.mv-help p{margin:12px 0}.mv-panel p{line-height:1.55;margin:10px 0}.mv-muted{font-size:13px;color:#65796d}.mv-notice{background:#e4f2ee;color:#205943;padding:10px;border-left:4px solid #338266}.mv-warning{background:#fff1cf;color:#644b14;padding:10px}.mv-error{background:#fce5e4;color:#8b2320;padding:10px;border-left:4px solid #b43}.mv-history-list{display:flex;gap:8px;flex-wrap:wrap}.mv-history-list .active{background:#247e5f;color:white}.mv-plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}.mv-chart,.mv-table,.mv-dendrogram{background:#fff;color:#263238;border:1px solid #d6dfda;border-radius:5px;margin:15px 0;padding:10px;overflow:hidden}.mv-chart-title{margin-bottom:8px}.mv-chart-title button{font-size:12px;margin-left:4px}.mv-chart svg{max-width:100%;height:auto}.mv-table-scroll{overflow:auto;max-height:420px}.mv-table table{font-variant-numeric:tabular-nums;border-collapse:collapse;font-size:13px;white-space:nowrap;width:100%}.mv-table th,.mv-table td{padding:7px 10px;border-bottom:1px solid #e1e9e5;text-align:right}.mv-table th:first-child,.mv-table td:first-child{text-align:left}.mv-table th{position:sticky;top:0;background:#e8f1ec}.mv-table tbody tr{cursor:pointer}.mv-table tbody tr:hover{background:#edf4f0}.mv-table .mv-row-selected{background:#ffe27d}.mv-selected{stroke:#dd9a00!important;stroke-width:3px!important;filter:brightness(1.1)}.mv-actions{background:#edf5f0;color:#294c3c;padding:12px;margin:12px 0;justify-content:flex-start}.mv-class-edit{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0}.mv-class-edit label{max-width:170px}.mv-class-edit input[type=color]{height:32px;width:50px;padding:2px}.mv-dendro-scroll{overflow:auto}.mv-compact .mv-form,.mv-compact .mv-help,.mv-compact .mv-history{display:none}.mv-compact .mv-plots{display:block}.mv-compact .mv-body{padding:12px}.mv-menu{font-size:14px}.mv-panel a{color:#246b59;text-decoration:underline}@media(max-width:850px){.mv-panel{left:10px;right:10px}.mv-panel.mv-compact{min-width:300px;width:340px}.mv-header{padding:9px}.mv-body{padding:12px}}
+diff --git a/vite.config.ts b/vite.config.ts
+index cc48f9fd..46932001 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -3,7 +3,6 @@
+ import { defineConfig } from 'vite';
+ import eslint from 'vite-plugin-eslint';
+ import solidPlugin from 'vite-plugin-solid';
+-import topLevelAwait from 'vite-plugin-top-level-await';
+ import wasm from 'vite-plugin-wasm';
+ import svgLoader from 'vite-svg-loader';
+ // import devtools from 'solid-devtools/vite';
+@@ -48,7 +47,8 @@ export default defineConfig({
+     // since mid-2021 (Chromium 89+, Safari 15+, Firefox 89+, Edge 89+, Opera 75+),
+     // which represents more than 94% of the global market share.
+     // However, if we are building for electron, no need to use topLevelAwait.
+-    isElectron ? {} : topLevelAwait(),
++    // Modern browsers support top-level await natively (ES2022).
++    {},
+     // devtools(),
+     solidPlugin({ ssr: false }),
+     svgLoader(),
+@@ -73,6 +73,7 @@ export default defineConfig({
+       threshold: 1000,
+     }),
+   ],
++  worker: { format: 'es' },
+   server: {
+     port: 3000,
+     headers: {
+@@ -96,7 +97,7 @@ export default defineConfig({
+   },
+   build: {
+     outDir: isBuildElectron ? 'dist' : 'dist/app',
+-    target: isBuildElectron ? 'es2022' : 'es2020',
++    target: 'es2022',
+     minify: false,
+     // rollupOptions: {
+     //   output: {
+-- 
+2.56.1
+

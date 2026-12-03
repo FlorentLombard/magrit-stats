@@ -1,0 +1,7 @@
+{
+  "machine": "AMD64",
+  "MZ": true,
+  "PE": true,
+  "asInvoker": true,
+  "requireAdministrator": false
+}

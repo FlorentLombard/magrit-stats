@@ -1,0 +1,54 @@
+name: Build and deploy Magrit Stats
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Validate against the stored R and FactoMineR references
+        run: |
+          node --experimental-strip-types scripts/reference-run.ts
+          python3 scripts/compare-reference.py
+      - run: npm run build:app
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: docs
+      - name: Build original manual for this repository path
+        run: MAGRIT_DOCS_BASE="/${GITHUB_REPOSITORY#*/}/manual/" npm run docs:build
+      - name: Prepare deployment
+        run: |
+          mkdir -p dist/app/manual
+          cp -r docs/.vitepress/dist/. dist/app/manual/
+          touch dist/app/.nojekyll
+          cp LICENSE dist/app/LICENSE.txt
+          cp -r stats-docs dist/app/extension-documentation
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/app
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

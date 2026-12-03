@@ -1,0 +1,260 @@
+[
+  {
+    "check": "regression coefficients",
+    "maxAbsoluteError": 5.294423566226669e-09,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "regression diagnostics",
+    "maxAbsoluteError": 1.0969003483296547e-13,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "regression metrics",
+    "maxAbsoluteError": 9.094947017729282e-12,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "noIntercept coefficients",
+    "maxAbsoluteError": 2.0746153961415104e-09,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "noIntercept diagnostics",
+    "maxAbsoluteError": 4.973799150320701e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "noIntercept metrics",
+    "maxAbsoluteError": 2.091837814077735e-11,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "VIF",
+    "maxAbsoluteError": 3.9968028886505635e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pca eigenvalues",
+    "maxAbsoluteError": 2.220446049250313e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pca rotation",
+    "maxAbsoluteError": 8.326672684688674e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pca scores",
+    "maxAbsoluteError": 5.329070518200751e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pca correlations",
+    "maxAbsoluteError": 1.396278925813732e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pcaCentered eigenvalues",
+    "maxAbsoluteError": 4.263256414560601e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pcaCentered rotation",
+    "maxAbsoluteError": 1.4432899320127035e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pcaCentered scores",
+    "maxAbsoluteError": 4.440892098500626e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "pcaCentered correlations",
+    "maxAbsoluteError": 2.2187113257743363e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_single heights",
+    "maxAbsoluteError": 4.440892098500626e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_single labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "euclidean_single silhouette",
+    "maxAbsoluteError": 4.996003610813204e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_complete heights",
+    "maxAbsoluteError": 4.218847493575595e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_complete labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "euclidean_complete silhouette",
+    "maxAbsoluteError": 4.996003610813204e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_average heights",
+    "maxAbsoluteError": 4.6629367034256575e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_average labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "euclidean_average silhouette",
+    "maxAbsoluteError": 4.996003610813204e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_ward heights",
+    "maxAbsoluteError": 3.907985046680551e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "euclidean_ward labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "euclidean_ward silhouette",
+    "maxAbsoluteError": 4.996003610813204e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_single heights",
+    "maxAbsoluteError": 4.6629367034256575e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_single labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "manhattan_single silhouette",
+    "maxAbsoluteError": 5.828670879282072e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_complete heights",
+    "maxAbsoluteError": 5.329070518200751e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_complete labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "manhattan_complete silhouette",
+    "maxAbsoluteError": 5.551115123125783e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_average heights",
+    "maxAbsoluteError": 4.884981308350689e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "manhattan_average labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "manhattan_average silhouette",
+    "maxAbsoluteError": 6.661338147750939e-16,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "PCA Ward heights",
+    "maxAbsoluteError": 4.085620730620576e-14,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "PCA Ward labels",
+    "maxAbsoluteError": 0.0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "Ward all PCA components ARI",
+    "maxAbsoluteError": 0,
+    "tolerance": 0,
+    "passed": true
+  },
+  {
+    "check": "FactoMineR eigenvalues (scaled PCA)",
+    "maxAbsoluteError": 2.220446049250313e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "FactoMineR variable coordinates",
+    "maxAbsoluteError": 1.1102230246251565e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "FactoMineR individual contributions",
+    "maxAbsoluteError": 3.481659405224491e-13,
+    "tolerance": 1e-08,
+    "passed": true
+  },
+  {
+    "check": "FactoMineR individual cos2",
+    "maxAbsoluteError": 2.55351295663786e-15,
+    "tolerance": 1e-08,
+    "passed": true
+  }
+]

@@ -1,0 +1,16 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
+const {resolveRequest,pickProfile}=require('../../electron-portable/routes.cjs');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'magrit-portable-test-'));fs.mkdirSync(path.join(root,'assets'));fs.writeFileSync(path.join(root,'index.html'),'<html>Magrit</html>');fs.writeFileSync(path.join(root,'assets','module.wasm'),Buffer.from([0,97,115,109]));fs.writeFileSync(path.join(root,'projet été.mjson'),'{}');
+process.on('exit',()=>fs.rmSync(root,{recursive:true,force:true}));
+test('index and MIME type resolve from internal origin',()=>{const r=resolveRequest(root,{url:'magrit://app/'});assert.equal(r.status,200);assert.equal(path.basename(r.file),'index.html');assert.match(r.contentType,/text\/html/);});
+test('WebAssembly served with proper MIME type',()=>assert.equal(resolveRequest(root,{url:'magrit://app/assets/module.wasm'}).contentType,'application/wasm'));
+test('Unicode and spaces in project filenames',()=>assert.equal(resolveRequest(root,{url:'magrit://app/projet%20%C3%A9t%C3%A9.mjson'}).status,200));
+test('missing files and disallowed HTTP methods fail explicitly',()=>{assert.equal(resolveRequest(root,{url:'magrit://app/absent'}).status,404);assert.equal(resolveRequest(root,{url:'magrit://app/',method:'POST'}).status,405);});
+test('HEAD has no special path bypass',()=>{const r=resolveRequest(root,{url:'magrit://app/',method:'HEAD'});assert.equal(r.status,200);assert.equal(r.method,'HEAD');});
+test('other hosts and origins are rejected',()=>{for(const url of ['magrit://other/','https://app/','magrit://user:pass@app/'])assert.equal(resolveRequest(root,{url}).status,403);});
+test('encoded traversal is rejected',()=>{for(const suffix of ['/%2e%2e%2fsecret','/assets/%2e%2e%2f%2e%2e%2fsecret','/%5c..%5csecret','/file.js%3Ahidden'])assert.equal(resolveRequest(root,{url:'magrit://app'+suffix}).status,403);});
+test('invalid percent encodings are rejected',()=>assert.equal(resolveRequest(root,{url:'magrit://app/%zz'}).status,400));
+test('symbolic link cannot expose files outside package',()=>{const outside=fs.mkdtempSync(path.join(os.tmpdir(),'magrit-outside-'));try{fs.writeFileSync(path.join(outside,'secret'),'secret');fs.symlinkSync(outside,path.join(root,'outside'));assert.equal(resolveRequest(root,{url:'magrit://app/outside/secret'}).status,403);}finally{fs.rmSync(outside,{recursive:true,force:true});}});
+test('portable profile is created beside application if writable',()=>{const base=path.join(root,'app');fs.mkdirSync(base);const chosen=pickProfile(base,path.join(root,'fallback'));assert.equal(chosen,path.join(base,'Donnees_utilisateur'));assert.ok(fs.statSync(path.join(chosen,'session')).isDirectory());});
+test('read-only/non-directory application location falls back without elevation',()=>{const file=path.join(root,'not-a-directory');fs.writeFileSync(file,'x');assert.equal(pickProfile(file,path.join(root,'fallback')),path.join(root,'fallback'));});

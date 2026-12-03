@@ -1,0 +1,50 @@
+MAGRIT – ANALYSE MULTIVARIÉE : WINDOWS PORTABLE (64 BITS)
+Version dérivée de Magrit 2.4.2, CNRS / UAR RIATE — GPL v3 ou ultérieure.
+
+UTILISATION
+1. Télécharger l'archive ZIP puis choisir « Extraire tout » dans Windows.
+2. Ouvrir le dossier extrait.
+3. Double-cliquer sur Magrit_Stats.exe.
+
+Ne pas lancer l'exécutable depuis l'intérieur du ZIP. Conserver tous les fichiers
+et sous-dossiers ensemble : ne pas copier uniquement le fichier .exe.
+
+AUCUNE INSTALLATION SUPPLÉMENTAIRE
+Aucun Python, Node.js, R, navigateur à installer, WebView2 ou serveur à démarrer.
+Le moteur Chromium/Node nécessaire est déjà inclus dans le dossier. Aucun
+installateur n'est exécuté ; aucun accès administrateur n'est demandé.
+Les traitements statistiques et géographiques sont locaux. Les fonctions
+reposant volontairement sur un service en ligne (par exemple un fond distant)
+restent naturellement dépendantes de ce service.
+
+DÉMONSTRATION
+Menu Fichier > Projet de démonstration. Cela charge les analyses et cartes
+préparées sur 22 régions françaises. Pour commencer son propre exercice,
+utiliser les boutons d'importation du logiciel et le menu statistique à gauche.
+
+ENREGISTRER SON TRAVAIL
+Utiliser le bouton d'enregistrement de Magrit pour créer un projet .mjson dans
+un dossier personnel. Les exports statistiques, graphiques et cartographiques
+restent ceux de la version web enrichie.
+
+DONNÉES DE SESSION
+Le dossier Donnees_utilisateur est créé à côté de l'exécutable lorsqu'il est
+accessible en écriture. Si ce dossier n'est pas accessible, le stockage de
+session utilise le dossier normal de l'utilisateur (AppData), sans élévation
+administrateur. Ce stockage n'est pas une installation et ne remplace pas
+l'enregistrement volontaire des projets .mjson.
+
+ORDINATEURS DE L'UNIVERSITÉ
+Une application portable évite l'installation, mais les règles de l'université
+peuvent aussi interdire l'exécution de programmes non autorisés depuis un dossier
+personnel ou une clé USB. Si l'exécution est bloquée, demander l'autorisation au
+service informatique, ou utiliser la version hébergée. Ne pas modifier les
+protections du poste pour contourner ce blocage.
+
+VALIDATION
+Voir VALIDATION_PORTABLE.json et RAPPORT_PORTABLE.md. L'archive Windows a été
+assemblée depuis les binaires officiels Electron, vérifiés par SHA-256. Le
+manifeste de l'exécutable demande le niveau asInvoker (utilisateur standard).
+L'exécution native sous Windows n'a pas été vérifiée dans cet environnement.
+Les limitations statistiques et fonctionnelles de la version web demeurent
+celles décrites dans resources/app/web/extension-documentation/.

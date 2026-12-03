@@ -1,0 +1,37 @@
+[
+  {
+    "n": 100,
+    "milliseconds": 3.5264270000000124,
+    "typedArrayBytes": 160500,
+    "serializedTreeBytes": 191725,
+    "heapUsedBytes": 15511072
+  },
+  {
+    "n": 250,
+    "milliseconds": 35.677753000000024,
+    "typedArrayBytes": 1001250,
+    "serializedTreeBytes": 1182140,
+    "heapUsedBytes": 20322936
+  },
+  {
+    "n": 500,
+    "milliseconds": 115.20304299999998,
+    "typedArrayBytes": 4002500,
+    "serializedTreeBytes": 4706876,
+    "heapUsedBytes": 28106792
+  },
+  {
+    "n": 1000,
+    "milliseconds": 628.4418659999999,
+    "typedArrayBytes": 16005000,
+    "serializedTreeBytes": 18781236,
+    "heapUsedBytes": 65667072
+  },
+  {
+    "n": 1500,
+    "milliseconds": 2011.0161100000003,
+    "typedArrayBytes": 36007500,
+    "serializedTreeBytes": 42223044,
+    "heapUsedBytes": 132330856
+  }
+]

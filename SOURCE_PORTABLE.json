@@ -1,0 +1,6 @@
+{
+  "commit": "e20d0ef826afeefdaf9e429d5834b1eb3200dbc7",
+  "upstream": "https://github.com/riatelab/magrit",
+  "upstream_reference": "91c760584db9264cf7f2b08f08e90b3b9c11a047",
+  "portable_entry": "electron-portable/README_PORTABLE.md"
+}

@@ -1,0 +1,56 @@
+lib-cov
+*.seed
+*.log
+*.csv
+*.dat
+*.out
+*.pid
+*.gz
+*.swp
+
+pids
+logs
+results
+tmp
+
+# Build
+public/css/main.css
+
+# Coverage reports
+coverage
+
+# API keys and secrets
+.env
+
+# Dependency directory
+node_modules
+bower_components
+
+# Editors
+.idea
+*.iml
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Ignore built files
+dist/**/*
+dist-electron/**/*
+release/**/*
+
+# Vitepress
+docs/.vitepress/cache
+docs/.vitepress/dist
+
+# ignore yarn.lock
+yarn.lock
+
+
+# Python temporary bytecode
+__pycache__/
+
+# Statistical reference fixtures and published examples
+!validation/**/*.csv
+!src/public/**/*.csv
+!docs/**/*.csv
