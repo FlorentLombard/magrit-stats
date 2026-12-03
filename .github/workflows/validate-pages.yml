@@ -1,0 +1,26 @@
+name: Validate Magrit Stats on GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox, msedge]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.61.0
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python tests/pages/smoke.py
+        env:
+          MAGRIT_BROWSER: ${{ matrix.browser }}
+          MAGRIT_TEST_URL: https://florentlombard.github.io/magrit-stats/
